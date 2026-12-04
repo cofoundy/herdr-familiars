@@ -121,3 +121,15 @@ test("the Hires block goes right above the agents list once, and comes out again
   assert.deepEqual(tree.children[0].children.map((k) => k.id), ["spaces", "agents"]);
   assert.equal(R.addRoster({ id: "root", type: "column", children: [{ id: "main", type: "block" }] }, "hire-roster"), false);
 });
+
+test("a hire's room holds what it does, and the Zzz sit over its head", async () => {
+  const { roleOf, scene } = await import("../cli/scene.mjs");
+  assert.equal(roleOf("Watches the shop API deploys and rolls back what breaks"), "rack");
+  assert.equal(roleOf("Writes the Friday report from the week's commits"), "papers");
+  assert.equal(roleOf("Knows the liquid-glass app inside out"), "shelf");
+  const sc = scene("scout", { about: "Knows the app" });
+  assert.match(sc.svg, /^<svg [^>]*viewBox=/);
+  assert.ok(sc.ratio > 0.8 && sc.ratio < 1.4);
+  assert.ok(sc.head.every((v) => v > 0.3 && v < 0.8));
+  assert.notEqual(scene("medic", { about: "deploys" }).svg, scene("medic", { about: "writes docs" }).svg);
+});

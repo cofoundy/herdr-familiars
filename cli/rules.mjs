@@ -154,7 +154,7 @@ export function cardView(f, extra = {}, now = new Date()) {
     about: f.about || "",
     face: extra.face ?? null,
     since: f.sleptAt ? shortTime(f.sleptAt, now) : null,
-    why: f.why || "",
+    why: (f.why || "").replace(/^waiting (for|on) /i, (m) => "").replace(/^./, (c) => c.toUpperCase()),
     note: f.note || "",
     wakes,
     waiting: extra.waiting ?? 0,

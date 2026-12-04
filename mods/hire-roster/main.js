@@ -1,6 +1,6 @@
 // The sidebar's Hires list (herdr-hires): one card per hire, with its face, what it is doing or when it wakes next.
 // A click shows its tab. The data comes from `hire roster --json`; the live status (working, needs you) from Herdr.
-import { View, div, image } from "gpui-kit";
+import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, exec, appHome, agents, focused, run, readTextFile, watchFolder } from "herdr";
 
@@ -59,11 +59,12 @@ export default class HireRoster extends View {
 
     const card = ({ h, st }) => {
       const asleep = st.tone === "asleep";
-      const face = (asleep ? h.face?.asleepRel : h.face?.awakeRel) ?? h.face?.awakeRel;
+      const face = (asleep ? h.face?.brightRel ?? h.face?.asleepRel : h.face?.awakeRel) ?? h.face?.awakeRel;
       const selected = Boolean(h.tab) && h.tab === shownTab;
       const third = st.tone === "working" || st.tone === "blocked"
         ? byTab.get(h.tab)?.title || h.about
-        : h.next ? `⏰ ${h.next}` : h.why || "Wakes when someone writes to it";
+        : h.next ?? (h.why || "Wakes when someone writes to it");
+      const alarmLine = !(st.tone === "working" || st.tone === "blocked") && Boolean(h.next);
       return h_flex().id(`hire-${h.name}`).mx(8).my(3).h(CARD_H).flex_none().px(10).gap(11).items_center()
         .rounded(10).border(1).border_color(selected ? h.color + "88" : t.border)
         .bg(selected ? h.color + "1f" : t.background + "00")
@@ -71,8 +72,8 @@ export default class HireRoster extends View {
         .on_click(() => this.show(h))
         .child(div().relative().size(FACE).flex_none()
           .child(face ? image(face).size(FACE) : div().size(FACE))
-          .when(asleep, (el) => el.child(div().absolute().right(-5).top(-7).text_size(11).font_semibold().text_color(h.color)
-            .loop("opacity", { from: 0.25, to: 1, period: 2400 }).child("z")))
+          .when(asleep, (el) => el.child(div().absolute().right(-6).top(-9).text_size(13).font_semibold().text_color(h.color)
+            .loop("opacity", { from: 0.35, to: 1, period: 2400 }).child("z")))
           .when(st.tone === "blocked", (el) => el.child(div().absolute().right(-3).top(-3).size(10).rounded_full().bg(t.blocked)
             .loop("opacity", { from: 0.35, to: 1, period: 700 }))))
         .child(v_flex().flex_1().min_w(0).gap(2)
@@ -81,7 +82,9 @@ export default class HireRoster extends View {
             .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(toneColor[st.tone] ?? t.dim).child(st.word))
             .child(div().flex_none().text_size(11).text_color(t.dim).child(h.ago || "")))
           .child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(h.about || "—"))
-          .child(div().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(third)));
+          .child(h_flex().min_w(0).gap(5).items_center()
+            .when(alarmLine, (el) => el.child(svg("mods/hire-card/alarm.svg").size(12).flex_none().text_color(h.color)))
+            .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(third))));
     };
 
     const root = v_flex().id("hire-roster").size_full().overflow_y_scrollbar().pb(6).child(header);

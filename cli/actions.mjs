@@ -43,16 +43,27 @@ export function faces(name) {
     out[mood] = file;
     out[`${mood}Rel`] = path.relative(store.appHome(), file);
   }
+  // the sidebar list shows the asleep face at full strength: there the card's frame already says it sleeps
+  const bright = path.join(dir, `${name}-asleep-bright.svg`);
+  const brightSvg = R.faceSvg(name, "asleep").replace(' opacity="0.7"', "");
+  let had = null;
+  try { had = fs.readFileSync(bright, "utf8"); } catch { /* not drawn yet */ }
+  if (had !== brightSvg) store.writeAtomic(bright, brightSvg);
+  out.brightRel = path.relative(store.appHome(), bright);
   return out;
 }
 
 /** The room it sleeps in, for its card: drawn once per style, like its faces. */
-export function scenes(name) {
-  const sc = scene(name);
-  const file = path.join(store.appHome(), "data", "hires", "scenes", `${name}.svg`);
-  let had = null;
-  try { had = fs.readFileSync(file, "utf8"); } catch { /* not drawn yet */ }
-  if (had !== sc.svg) store.writeAtomic(file, sc.svg);
+export function scenes(name, about = "") {
+  const sc = scene(name, { about });
+  // Herdr keeps a picture by its path: a redrawn room gets a new name, and the old drawings of this hire go
+  const dir = path.join(store.appHome(), "data", "hires", "scenes");
+  const tag = crypto.createHash("sha1").update(sc.svg).digest("hex").slice(0, 8);
+  const file = path.join(dir, `${name}-${tag}.svg`);
+  if (!fs.existsSync(file)) {
+    store.writeAtomic(file, sc.svg);
+    for (const old of fs.readdirSync(dir)) if (old !== path.basename(file) && (old === `${name}.svg` || new RegExp(`^${name}-[0-9a-f]{8}\\.svg$`).test(old))) fs.rmSync(path.join(dir, old), { force: true });
+  }
   return { rel: path.relative(store.appHome(), file), ratio: sc.ratio, head: sc.head };
 }
 
@@ -288,6 +299,7 @@ export function doSleep(sys, name) {
   if (screen.code === 0) store.writeAtomic(path.join(store.paths().screens, `${name}.txt`), screen.stdout);
   const card = H.appDo(sys, "pane.split", { pane: place.pane, direction: "right", mod: CARD_MOD, props: { name } });
   const cardPane = card.data?.pane;
+  if (cardPane) H.appDo(sys, "pane.rename", { pane: cardPane, name: `${name} · asleep` }); // its header names it, not the mod
   if (!card.ok || !cardPane) {
     store.update((d) => Object.assign(d.hires[name], { state: "awake", lastError: `no card: ${card.err}` }));
     log(`${name}: stays awake, Herdr didn't open the card (${card.err})`);

@@ -176,7 +176,7 @@ async function main(argv) {
       const f = store.load().hires[pos[0]];
       if (!f) { console.log(JSON.stringify({ missing: true, name: pos[0] })); return 0; }
       A.ensureDaemon();
-      console.log(JSON.stringify(R.cardView(f, { face: A.faces(f.name).asleepRel, scene: A.scenes(f.name), waiting: store.waiting(f.name).length, webhook: webhookUrl() })));
+      console.log(JSON.stringify(R.cardView(f, { face: A.faces(f.name).asleepRel, scene: A.scenes(f.name, f.about), waiting: store.waiting(f.name).length, webhook: webhookUrl() })));
       return 0;
     }
     case "roster": { // read by the sidebar mod

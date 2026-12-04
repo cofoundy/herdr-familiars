@@ -1,6 +1,6 @@
 // The room a hire sleeps in: an isometric desk at night, drawn on the same 30° grid and light as its face
 // (top light, right side its own color, left side dark). No text in the SVG: the card writes over it.
-import { faceSvg } from "./rules.mjs";
+import { faceSvg, colorOf } from "./rules.mjs";
 
 const C30 = Math.cos(Math.PI / 6), S30 = 0.5;
 const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
@@ -11,7 +11,15 @@ const MIDNIGHT = "#020916";
 const tones = (c) => ({ top: mix(c, 0.3, "#FFFFFF"), right: c, left: mix(c, 0.38, MIDNIGHT) });
 
 /** The room, plus where the hire's head is (fractions of the picture) so the card can float its Zzz there. */
-export function scene(name, { night = true, unit = 26 } = {}) {
+/** What a hire's room holds, from what it does: a bookshelf for one that knows and answers, a server rack for one
+ * that watches deploys or CI, stacks of paper for one that writes. */
+export function roleOf(about = "") {
+  if (/deploy|server|api\b|incident|roll ?back|uptime|monitor|ci\b|build|pipeline|test/i.test(about)) return "rack";
+  if (/report|write|writes|draft|docs?\b|summary|newsletter|notes|weekly/i.test(about)) return "papers";
+  return "shelf";
+}
+
+export function scene(name, { night = true, unit = 26, about = "" } = {}) {
   const P = (x, y, z) => [(x - y) * C30 * unit, (x + y) * S30 * unit - z * unit];
   const pts = (list) => list.map(([x, y, z]) => P(x, y, z).map((v) => v.toFixed(1)).join(",")).join(" ");
   const poly = (list, fill, extra = "") => `<polygon points="${pts(list)}" fill="${fill}" stroke="${fill}" stroke-width="1.2" stroke-linejoin="round"${extra}/>`;
@@ -72,7 +80,7 @@ export function scene(name, { night = true, unit = 26 } = {}) {
   if (night) s += poly([[5.9, 0.3, 0.012], [9.0, 0.3, 0.012], [9.6, 3.9, 0.012], [6.5, 3.9, 0.012]], "#C4D4FF", ' opacity="0.07"');
 
   // rug under the hire, in its own color
-  const color = /fill="(#[0-9A-F]{6})"/.exec(faceSvg(name, "awake").split("<polygon")[3])?.[1] ?? "#A78BFA";
+  const color = colorOf(name);
   s += poly([[3.6, 4.6, 0.01], [8.6, 4.6, 0.01], [8.6, 8.9, 0.01], [3.6, 8.9, 0.01]], color, ' opacity="0.16"');
 
   // desk against the right wall, a monitor (off), a lamp (off) and a mug
@@ -100,6 +108,43 @@ export function scene(name, { night = true, unit = 26 } = {}) {
     s += `<ellipse cx="${px}" cy="${py}" rx="${unit * r}" ry="${unit * r * 0.82}" fill="${night ? "#1F6B52" : "#2FA77A"}"/>`;
   }
 
+  // what it does, as the one piece of furniture on the left: books, a rack, or paper
+  const role = roleOf(about);
+  if (role === "shelf") {
+    s += box(0.15, 3.7, 0, 0.85, 2.6, 3.3, "#4B4F86");
+    const spines = ["#A78BFA", "#34D399", "#60A5FA", "#F472B6", "#FACC15", "#22D3EE", "#C4B5FD"];
+    for (let r = 0; r < 3; r++) {
+      let y = 3.85;
+      for (let i = 0; y < 6.1; i++) {
+        const w = 0.18 + ((i * 7 + r * 3) % 4) * 0.05, h = 0.62 + ((i * 5 + r) % 3) * 0.1;
+        const z = 0.25 + r * 1.02;
+        s += poly([[1.01, y, z], [1.01, y + w, z], [1.01, y + w, z + h], [1.01, y, z + h]], spines[(i + r * 2) % spines.length], ' opacity="0.92"');
+        y += w + 0.06;
+      }
+      s += poly([[1.0, 3.7, 0.2 + r * 1.02], [1.0, 6.3, 0.2 + r * 1.02], [1.0, 6.3, 0.25 + r * 1.02], [1.0, 3.7, 0.25 + r * 1.02]], "#2E3160");
+    }
+  } else if (role === "rack") {
+    s += box(0.2, 4.0, 0, 1.15, 1.5, 3.6, "#2A2E4F");
+    for (let r = 0; r < 7; r++) {
+      const z = 0.35 + r * 0.45;
+      s += poly([[1.36, 4.12, z], [1.36, 5.38, z], [1.36, 5.38, z + 0.32], [1.36, 4.12, z + 0.32]], "#1B1E38");
+      for (let k = 0; k < 3; k++) {
+        const [lx, ly] = P(1.37, 4.3 + k * 0.22, z + 0.16);
+        const c = (r + k) % 5 === 0 ? "#FACC15" : "#34D399";
+        s += `<circle cx="${lx.toFixed(1)}" cy="${ly.toFixed(1)}" r="${(unit * 0.055).toFixed(1)}" fill="${c}" opacity="${night ? 0.9 : 0.7}"/>`;
+      }
+    }
+    s += box(0.4, 5.9, 0, 0.6, 0.6, 1.2, "#3B3F66"); // a second, smaller box beside it
+  } else {
+    const stacks = [[0.4, 4.0, 0.9], [0.45, 4.95, 0.55], [1.35, 4.3, 0.35], [0.5, 5.8, 0.75]];
+    for (const [x, y, h] of stacks) {
+      for (let z = 0; z < h; z += 0.12) s += box(x, y, z, 0.8, 0.62, 0.1, z / 0.12 % 2 ? "#E8E6F5" : "#D9D6EC");
+    }
+    s += poly([[0.01, 3.8, 1.9], [0.01, 6.3, 1.9], [0.01, 6.3, 3.0], [0.01, 3.8, 3.0]], "#8A6A4A"); // a corkboard
+    for (const [y, z, c] of [[4.0, 2.1, "#FACC15"], [4.7, 2.35, "#F472B6"], [5.4, 2.05, "#86EFAC"], [5.85, 2.45, "#60A5FA"]])
+      s += poly([[0.02, y, z], [0.02, y + 0.42, z], [0.02, y + 0.42, z + 0.42], [0.02, y, z + 0.42]], c);
+  }
+
   // the hire itself: its own face, asleep, sitting on the rug
   const size = unit * 4.4;
   const [hx, hy] = P(6.3, 6.6, 0);
@@ -108,9 +153,12 @@ export function scene(name, { night = true, unit = 26 } = {}) {
   s += `<ellipse cx="${hx}" cy="${hy - unit * 0.05}" rx="${unit * 1.75}" ry="${unit * 0.7}" fill="#000000" opacity="0.28"/>` + face;
 
   // frame it
+  const [gx, gy] = P(N / 2, N / 2, 0);
+  s = `<defs><radialGradient id="glow"><stop offset="0" stop-color="${color}" stop-opacity="0.3"/><stop offset="1" stop-color="${color}" stop-opacity="0"/></radialGradient></defs>`
+    + `<ellipse cx="${gx.toFixed(1)}" cy="${(gy + unit * 0.4).toFixed(1)}" rx="${(unit * N * 1.05).toFixed(1)}" ry="${(unit * N * 0.62).toFixed(1)}" fill="url(#glow)"/>` + s;
   const corners = [P(0, 0, H), P(N, 0, 0), P(0, N, 0), P(N, N, 0), P(0, 0, 0), P(N, 0, H), P(0, N, H)];
   const xs = corners.map((p) => p[0]), ys = corners.map((p) => p[1]);
-  const pad = unit * 0.6;
+  const pad = unit * 1.2;
   const vb = [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) - Math.min(...xs) + 2 * pad, Math.max(...ys) - Math.min(...ys) + 2 * pad];
   const head = [(hx + size * 0.28 - vb[0]) / vb[2], (hy - size * 0.78 - vb[1]) / vb[3]].map((v) => +v.toFixed(3));
   // drawn at twice its size: Herdr rasterizes an SVG at its declared size, and the card shows it smaller

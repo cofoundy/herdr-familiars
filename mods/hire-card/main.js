@@ -96,8 +96,8 @@ export default class HireCard extends View {
     const section = (title, body) => v_flex().gap(7).child(label(title)).child(body);
     const icon = (file, c) => div().size(24).flex_none().rounded(6).bg(t.hover).flex().items_center().justify_center()
       .child(svg(`mods/hire-card/${file}.svg`).size(14).text_color(c));
-    const chip = (file, body, strong) => h_flex().gap(10).items_center().min_w(0).px(10).py(7).rounded(9).border(1)
-      .border_color(strong ? color + "66" : t.border).bg(strong ? color + "14" : t.background + "00")
+    const chip = (file, body, strong) => h_flex().gap(10).items_center().min_w(0).px(10).py(6).rounded(9).border(1)
+      .border_color(t.border).bg(t.background + "00")
       .child(icon(file, strong ? color : t.muted)).child(div().flex_1().min_w(0).truncate().text_size(12.5).text_color(t.foreground).child(body));
     const button = (id, s, key, primary, on) => h_flex().id(id).h(34).px(14).gap(8).items_center().rounded(9).cursor_pointer()
       .when(primary, (el) => el.bg(color).text_color("#0B1A2E").font_semibold())
@@ -107,18 +107,19 @@ export default class HireCard extends View {
 
     // the room: its picture, and the Zzz rising from the hire's head
     const sc = d.scene;
-    const sceneW = sc ? (wide ? Math.max(240, Math.min(W * 0.44, (H - 64) * sc.ratio, 600)) : Math.max(200, Math.min(W - 64, 360))) : 0;
+    // the room is the picture: as big as the pane lets it be, the details a narrow column beside it
+    const infoW = wide ? Math.min(420, Math.max(320, W * 0.34)) : Math.min(500, W - 64);
+    const sceneW = sc ? (wide ? Math.max(260, Math.min(W - infoW - 96, (H - 32) * sc.ratio, 820)) : Math.max(220, Math.min(W - 48, 420))) : 0;
     const sceneH = sc ? sceneW / sc.ratio : 0;
     const z = (dx, size, period, rise) => div().absolute().left(dx).top(0).text_size(size).font_semibold().text_color(color)
       .loop("top", { from: 0, to: -rise, period, easing: "ease-in-out" }).loop("opacity", { from: 0.15, to: 1, period: period / 2 }).child("z");
     const room = sc && div().relative().w(sceneW).h(sceneH).flex_none()
       .child(image(sc.rel).absolute().left(0).top(0).w(sceneW).h(sceneH))
       .when(!this.waking, (el) => el.child(div().absolute().left(sc.head[0] * sceneW).top(sc.head[1] * sceneH).w(0).h(0)
-        .child(z(0, 15, 2600, 10)).child(z(13, 20, 3200, 14)).child(z(29, 26, 3800, 18))));
+        .child(z(0, 18, 2600, 12)).child(z(16, 25, 3200, 16)).child(z(36, 33, 3800, 22))));
 
     const status = this.waking ? "Waking up…" : d.since ? `Asleep since ${d.since}` : "Asleep";
     const alarms = d.alarms ?? [];
-    const infoW = wide ? Math.min(500, W - sceneW - 140) : Math.min(500, W - 64);
     const info = v_flex().w(infoW).flex_none().gap(14)
       .child(v_flex().gap(8)
         .child(h_flex().gap(12).items_center()
@@ -131,12 +132,12 @@ export default class HireCard extends View {
         .child(chip("mail", `Someone writes to it · hire tell ${d.name} "…"`, false))
         .when(Boolean(d.webhook), (el) => el.child(chip("bolt", `A webhook hits · POST ${d.webhook}`, false)))))
       .when(Boolean(d.note), (el) => el.child(section("LEFT OFF AT",
-        div().px(14).py(11).rounded(6).bg("#EFE7C8").text_color("#2B2716").text_size(13).child(d.note))))
+        div().px(12).py(9).rounded(8).bg(color + "10").border(1).border_color(color + "40").text_size(12.5).text_color(t.muted).child(d.note))))
       .when(d.waiting > 0, (el) => el.child(text(`${d.waiting} message${d.waiting === 1 ? "" : "s"} waiting: waking up…`, t.working)))
       .when(Boolean(this.error), (el) => el.child(text(this.error, t.blocked)))
       .child(h_flex().gap(10)
         .child(button("hire-wake", "Wake now", "⏎", true, (cx) => this.wake(cx)))
-        .child(button("hire-screen", "Last screen", "h", false, () => this.screen())))
+        .child(button("hire-screen", "See its last screen", "h", false, () => this.screen())))
       .child(text("Asleep: no process, zero tokens. Its whole conversation comes back when it wakes.", t.dim, 11.5));
 
     const body = wide
