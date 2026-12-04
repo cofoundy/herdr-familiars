@@ -30,7 +30,9 @@ scout woke up with your message
   scout ▸ The failing test is the date parser: it assumes UTC. Fixed it in #48. Going back to sleep.
 ```
 
-Asleep, its tab shows who it is, what it's waiting for, what wakes it and where it left off. Press Enter there and it wakes up by hand.
+Asleep, its tab becomes its room at night: the hire dozing on its rug, with who it is, what it's waiting for, what wakes it and where it left off. Press Enter there and it wakes up by hand.
+
+The sidebar gets a **Hires** list above Herdr's agents list: one card per hire with its face, whether it's asleep, on the clock or needs you, and when its next alarm rings. Click one to open its tab. `setup` adds the list to your own layouts once; `hire sidebar off` takes it away. Herdr's shipped layouts take no new blocks, so on `main` run `herdr-app do layout.clone --name main` first, then `hire sidebar`.
 
 ## Made for
 
@@ -67,7 +69,7 @@ git clone https://github.com/cofoundy/herdr-hires.git
 node herdr-hires/cli/hire.mjs setup
 ```
 
-`setup` copies the card into `~/.config/herdr-app/mods/hire-card`, checks it with `herdr-app check`, and writes `~/.local/bin/hire`. The skills that teach hires to sleep live in `skills/`; copy them to `~/.claude/skills/` to use them outside the plugin.
+`setup` copies the card and the sidebar list into `~/.config/herdr-app/mods/` (`hire-card`, `hire-roster`), checks them with `herdr-app check`, adds the Hires list to your own layouts, and writes `~/.local/bin/hire`. The skills that teach hires to sleep live in `skills/`; copy them to `~/.claude/skills/` to use them outside the plugin.
 </details>
 
 ## Everything it does
@@ -120,9 +122,9 @@ Every hire gets a face of its own color, awake and asleep: a small cube, the sam
 
 Herdr mods and Claude Code plugins are trusted code, so here is all of it:
 
-- **Runs** `hc` (ls, get, run, send, read, kill, rm, label) and `herdr-app` (ls, check, and the `pane.split`, `pane.close`, `tab.rename` and `space.rename` commands), and `claude` in the hires' own terminals.
+- **Runs** `hc` (ls, get, run, send, read, kill, rm, label) and `herdr-app` (ls, check, and the `pane.split`, `pane.close`, `pane.rename`, `tab.rename`, `space.rename`, `space.select` and `tab.select` commands), and `claude` in the hires' own terminals.
 - **A small daemon** (`hire daemon status`): one Node process that rings alarms, puts a hire to sleep when its turn ends and delivers messages that waited. It starts on demand with any `hire` command, a sleeping hire's card, or a Claude Code session start, and exits five minutes after the last hire is gone. With the webhook on, it also listens on its port.
-- **Writes** its store in `~/.local/state/herdr-hires/` (the hires, waiting messages, last screens, a log), the card in `~/.config/herdr-app/mods/hire-card/`, faces in `~/.config/herdr-app/data/hires/`, `~/.local/bin/hire`, and, if herdr-spacebar is installed, its own entries in spacebar's `live.json`.
+- **Writes** its store in `~/.local/state/herdr-hires/` (the hires, waiting messages, last screens, a log), the card and the sidebar list in `~/.config/herdr-app/mods/hire-card/` and `hire-roster/`, a `hires` block in your own layouts (`hire sidebar off` removes it), faces and rooms in `~/.config/herdr-app/data/hires/`, `~/.local/bin/hire`, and, if herdr-spacebar is installed, its own entries in spacebar's `live.json`.
 - **Saves** a hire's last screen when it falls asleep (`hire screen <name>`, or `h` on its card), in that same store.
 - **Sends** nothing anywhere: no network calls, no telemetry. The webhook only listens.
 

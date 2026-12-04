@@ -1,0 +1,95 @@
+// The sidebar's Hires list (herdr-hires): one card per hire, with its face, what it is doing or when it wakes next.
+// A click shows its tab. The data comes from `hire roster --json`; the live status (working, needs you) from Herdr.
+import { View, div, image, svg } from "gpui-kit";
+import { v_flex, h_flex } from "gpui-base";
+import { theme, exec, appHome, agents, focused, run, readTextFile, watchFolder } from "herdr";
+
+const REFRESH_MS = 30000;
+const CARD_H = 66;
+const FACE = 38;
+
+/** The word under the name: the live agent status wins over what the store says. */
+function statusOf(h, agent) {
+  if (h.state === "asleep" || h.state === "waking" || h.state === "falling") return { word: h.word, tone: "asleep" };
+  if (agent?.status === "blocked") return { word: "Needs you", tone: "blocked" };
+  if (agent?.status === "working") return { word: "On the clock", tone: "working" };
+  return { word: h.word, tone: "awake" };
+}
+
+export default class HireRoster extends View {
+  init(_p, cx) {
+    this.hires = null;
+    this.error = null;
+    cx.spawn(async (cx) => {
+      try { this.cli = JSON.parse((await readTextFile(`${appHome()}/data/hires/cli.json`)) ?? "null"); } catch { this.cli = null; }
+      await this.read(cx);
+      if (this.cli?.home) for (;;) { await watchFolder(this.cli.home); await this.read(cx); }
+    });
+    cx.timer.every(REFRESH_MS, (cx) => cx.spawn(async (cx) => this.read(cx)));
+  }
+
+  async read(cx) {
+    if (!this.cli) { this.error = "run `hire setup`"; cx.notify(); return; }
+    try {
+      const r = await exec(this.cli.node, [this.cli.cli, "roster"], { timeout: 30000 });
+      if (r.code !== 0) throw new Error((r.stderr || r.stdout || "hire roster failed").trim().split("\n").pop());
+      this.hires = JSON.parse(r.stdout).hires;
+      this.error = null;
+    } catch (e) { this.error = String(e?.message ?? e); }
+    cx.notify();
+  }
+
+  show(h) {
+    if (h.space) run("space.select", { id: h.space });
+    if (h.tab) run("tab.select", { id: h.tab });
+  }
+
+  render(cx) {
+    const t = theme();
+    const list = this.hires ?? [];
+    const byTab = new Map(agents().map((a) => [a.tab, a]));
+    const shownTab = focused()?.tab; // the tab on screen: a sleeping hire has no agent, only its card
+    const views = list.map((h) => ({ h, st: statusOf(h, byTab.get(h.tab)) }));
+    const working = views.filter((v) => v.st.tone === "working" || v.st.tone === "blocked").length;
+    const toneColor = { asleep: t.dim, awake: t.muted, working: t.working, blocked: t.blocked };
+
+    const header = h_flex().px(16).pt(10).h(32).flex_none().items_center().justify_between()
+      .child(div().text_size(12.5).text_color(t.muted).child("Hires"))
+      .child(div().text_size(11.5).text_color(t.dim).child(list.length ? `${list.length}${working ? ` · ${working} working` : ""}` : ""));
+
+    const card = ({ h, st }) => {
+      const asleep = st.tone === "asleep";
+      const face = (asleep ? h.face?.brightRel ?? h.face?.asleepRel : h.face?.awakeRel) ?? h.face?.awakeRel;
+      const selected = Boolean(h.tab) && h.tab === shownTab;
+      const third = st.tone === "working" || st.tone === "blocked"
+        ? byTab.get(h.tab)?.title || h.about
+        : h.next ?? (h.why || "Wakes when someone writes to it");
+      const alarmLine = !(st.tone === "working" || st.tone === "blocked") && Boolean(h.next);
+      return h_flex().id(`hire-${h.name}`).mx(8).my(3).h(CARD_H).flex_none().px(10).gap(11).items_center()
+        .rounded(10).border(1).border_color(selected ? h.color + "88" : t.border)
+        .bg(selected ? h.color + "1f" : t.background + "00")
+        .cursor_pointer().hover((s) => s.bg(t.hover))
+        .on_click(() => this.show(h))
+        .child(div().relative().size(FACE).flex_none()
+          .child(face ? image(face).size(FACE) : div().size(FACE))
+          .when(asleep, (el) => el.child(div().absolute().right(-6).top(-9).text_size(13).font_semibold().text_color(h.color)
+            .loop("opacity", { from: 0.35, to: 1, period: 2400 }).child("z")))
+          .when(st.tone === "blocked", (el) => el.child(div().absolute().right(-3).top(-3).size(10).rounded_full().bg(t.blocked)
+            .loop("opacity", { from: 0.35, to: 1, period: 700 }))))
+        .child(v_flex().flex_1().min_w(0).gap(2)
+          .child(h_flex().min_w(0).gap(7).items_center()
+            .child(div().flex_none().truncate().text_size(13.5).font_semibold().text_color(t.foreground).child(h.name))
+            .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(toneColor[st.tone] ?? t.dim).child(st.word))
+            .child(div().flex_none().text_size(11).text_color(t.dim).child(h.ago || "")))
+          .child(div().min_w(0).truncate().text_size(12).text_color(t.muted).child(h.about || "—"))
+          .child(h_flex().min_w(0).gap(5).items_center()
+            .when(alarmLine, (el) => el.child(svg("mods/hire-card/alarm.svg").size(12).flex_none().text_color(h.color)))
+            .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(third))));
+    };
+
+    const root = v_flex().id("hire-roster").size_full().overflow_y_scrollbar().pb(6).child(header);
+    if (this.error && !this.hires) return root.child(div().px(16).text_size(12).text_color(t.dim).child(this.error));
+    if (this.hires && !list.length) return root.child(div().px(16).text_size(12).text_color(t.dim).child("No hires yet. hire new <name> --about \"…\""));
+    return root.children(views.map(card));
+  }
+}
