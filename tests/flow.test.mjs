@@ -25,6 +25,8 @@ test("a familiar is born in its own space with its name and identity", () => {
   const argv = h.terminals[f.terminal].argv;
   assert.ok(argv.includes("--session-id") && argv.includes(f.session));
   assert.ok(argv.includes("FAMILIAR_NAME=scout"));
+  assert.equal(argv[argv.indexOf("--allowed-tools") + 1], "Bash(familiar *)");
+  assert.equal(argv[argv.indexOf("--allowed-tools") + 2].startsWith("--"), true, "the list ends before the prompt");
   assert.match(argv[argv.indexOf("--append-system-prompt") + 1], /You are scout/);
   assert.equal(h.spaces[f.space].name, "scout");
   assert.throws(() => A.create(h.sys, { name: "scout", dir: root }), /already exists/);

@@ -59,6 +59,7 @@ export function claudeArgv(f, { resume, prompt, system }) {
   const sh = loginShell();
   const claude = [
     "claude",
+    "--allowed-tools", "Bash(familiar *)", // a familiar sleeps, sets alarms and writes to others without a permission prompt
     ...(resume ? ["--resume", f.session] : ["--session-id", f.session]),
     "--name", f.name,
     "--append-system-prompt", system,
