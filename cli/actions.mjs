@@ -70,11 +70,21 @@ export function daemonPid() {
   return null;
 }
 
-export function ensureDaemon() {
+/** Starts the daemon if it isn't running. It runs as a herdr-core terminal of its own (no space or tab labels, so
+ * Herdr doesn't show it): a process started from a familiar's terminal would die when that terminal is killed to
+ * put the familiar to sleep (measured on Linux, 2026-12-03). Without hc, a detached child. */
+export function ensureDaemon(sys = H.realSys) {
   if (process.env.FAMILIARS_NO_DAEMON) return null;
   const pid = daemonPid();
   if (pid) return pid;
   fs.mkdirSync(store.paths().home, { recursive: true });
+  const env = ["FAMILIARS_HOME", "HERDR_APP_HOME", "XDG_STATE_HOME"].filter((k) => process.env[k]).map((k) => `${k}=${process.env[k]}`);
+  const r = sys.exec("hc", ["run", "--bg", "--rm", "--no-parent", "--no-notify", "--json", "--name", "familiar-daemon", "--cwd", os.homedir(), "--label", "familiar.daemon=1",
+    "--", "/bin/sh", "-c", 'exec "$@" >>"$0" 2>&1', store.paths().log, "env", ...env, process.execPath, CLI, "daemon", "run"]);
+  if (r.code === 0) {
+    for (let i = 0; i < 20 && !daemonPid(); i++) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
+    return daemonPid();
+  }
   const out = fs.openSync(store.paths().log, "a");
   const child = spawn(process.execPath, [CLI, "daemon", "run"], { detached: true, stdio: ["ignore", out, out], env: process.env });
   child.unref();
