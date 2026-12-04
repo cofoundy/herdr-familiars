@@ -174,3 +174,11 @@ test("only one process wakes a hire: a second wake while it's waking waits", () 
   assert.equal(A.claimWake("twin", Date.now() + 120e3), true, "a wake stuck for 2 minutes can be taken over");
   A.forget(h.sys, "twin");
 });
+
+test("a store from before the rename (herdr-familiars) is read as hires", () => {
+  const db = store.paths().db;
+  const keep = fs.existsSync(db) ? fs.readFileSync(db, "utf8") : null;
+  fs.writeFileSync(db, JSON.stringify({ version: 1, familiars: { old: { name: "old", state: "asleep" } } }));
+  assert.equal(store.load().hires.old.state, "asleep");
+  if (keep === null) fs.rmSync(db); else fs.writeFileSync(db, keep);
+});

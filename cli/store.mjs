@@ -71,8 +71,8 @@ export function withLock(fn) {
 
 export function load() {
   try {
-    const d = JSON.parse(fs.readFileSync(paths().db, "utf8"));
-    return { version: 1, hires: {}, ...d };
+    const { familiars, ...d } = JSON.parse(fs.readFileSync(paths().db, "utf8"));
+    return { version: 1, hires: {}, ...(familiars && !d.hires ? { hires: familiars } : {}), ...d }; // "familiars" before 0.2
   } catch {
     return { version: 1, hires: {} };
   }
