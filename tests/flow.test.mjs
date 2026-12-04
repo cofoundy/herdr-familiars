@@ -156,3 +156,21 @@ test("long messages go to a file and the line points to it", () => {
   assert.match(line, /^🪝 ci: x+… \(full text: .*reader-.*\.txt\)$/);
   A.forget(h.sys, "reader");
 });
+
+test("only one process wakes a familiar: a second wake while it's waking waits", () => {
+  const h = fakeHerdr();
+  const f = A.create(h.sys, { name: "twin", dir: root });
+  process.env.FAMILIAR_NAME = "twin";
+  A.sleepRequest(h.sys, {});
+  delete process.env.FAMILIAR_NAME;
+  idle(h, f.terminal, 1); A.tick(h.sys); A.tick(h.sys);
+  assert.equal(get("twin").state, "asleep");
+  assert.equal(A.claimWake("twin"), true);   // the CLI's tell claimed it and is starting Claude…
+  store.post("twin", { from: "x", text: "hi" });
+  A.tick(h.sys);                             // …the daemon sees a message for a sleeping familiar
+  const claudes = Object.values(h.terminals).filter((t) => t.state === "live" && t.argv?.includes("--resume"));
+  assert.equal(claudes.length, 0, "the daemon did not start a second Claude");
+  assert.equal(A.claimWake("twin"), false);
+  assert.equal(A.claimWake("twin", Date.now() + 120e3), true, "a wake stuck for 2 minutes can be taken over");
+  A.forget(h.sys, "twin");
+});

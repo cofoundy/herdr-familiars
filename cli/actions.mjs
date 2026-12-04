@@ -184,8 +184,11 @@ export function reach(sys, name) {
   if (!msgs.length) return { name, did: "nothing" };
   const ls = H.hcLs(sys);
   const st = f.terminal && ls ? R.terminalState(ls[f.terminal]) : "gone";
-  if (f.state === "asleep" || f.state === "stopped" || (ls && (st === "gone" || st === "shell"))) {
-    const t = wake(sys, name, { msgs });
+  const stale = f.state === "waking" && Date.now() - Date.parse(f.wakingSince ?? 0) >= WAKING_S * 1000;
+  if (f.state === "waking" && !stale) return { name, did: "queued", state: "waking" };
+  if (stale || f.state === "asleep" || f.state === "stopped" || (ls && (st === "gone" || st === "shell"))) {
+    if (!claimWake(name)) return { name, did: "queued", state: "waking" };
+    const t = wake(sys, name, { claimed: true });
     return { name, did: "woke", terminal: t };
   }
   if (f.state === "falling") store.update((d) => { d.familiars[name].state = "awake"; }); // a message cancels the nap
@@ -259,9 +262,34 @@ export function doSleep(sys, name) {
 }
 
 // ── wake ──
-export function wake(sys, name, { msgs } = {}) {
+const WAKING_S = 90; // a wake that hasn't finished in this long crashed: someone else may try
+
+/** Only one process wakes a familiar: the one that turns it to "waking" under the lock. → true if it's us */
+export function claimWake(name, now = Date.now()) {
+  return store.update((d) => {
+    const f = d.familiars[name];
+    if (!f) return false;
+    if (f.state === "waking" && now - Date.parse(f.wakingSince ?? 0) < WAKING_S * 1000) return false;
+    f.prevState = f.state === "waking" ? f.prevState : f.state;
+    f.state = "waking";
+    f.wakingSince = new Date(now).toISOString();
+    return true;
+  });
+}
+
+export function wake(sys, name, { claimed = false } = {}) {
+  if (!claimed && !claimWake(name)) throw new Oops(`familiar: ${name} is already waking up`);
+  try {
+    return wakeNow(sys, name);
+  } catch (e) {
+    store.update((d) => { const f = d.familiars[name]; if (f?.state === "waking") f.state = f.prevState || "asleep"; });
+    throw e;
+  }
+}
+
+function wakeNow(sys, name) {
   const f = need(store.load(), name);
-  const letters = msgs ?? store.waiting(name);
+  const letters = store.waiting(name);
   const argv = H.claudeArgv(f, { resume: true, prompt: R.wakePrompt(f, letters), system: R.identityPrompt(f, cliRef()) });
   let t = null, tab = f.tab, space = f.space;
   if (f.card?.pane) {
