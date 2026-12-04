@@ -2,3 +2,7 @@ node_modules/
 .DS_Store
 *.tmp
 demo/out/
+# HyperFrames work files (renders are attached to the README, not committed)
+demo/*/.hyperframes/
+demo/*/renders/
+demo/*/node_modules/

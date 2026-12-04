@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/banner-dark.png">
-  <img alt="herdr-familiars: named Claude Code agents that sleep until someone calls them" src="assets/banner-light.png">
+  <img alt="herdr-familiars: Claude Code agents that sleep until there's work" src="assets/banner-light.png">
 </picture>
 
 # herdr-familiars
@@ -10,6 +10,8 @@
 A familiar is a Claude Code session with a name, living in its own [Herdr](https://herdr.dev) space. When it's done, it falls asleep: its process ends, so it holds no memory and spends no tokens. When someone calls its name, its alarm rings or a webhook arrives, it wakes up in its own tab, with its whole conversation, and gets to work.
 
 <sub>Built by <a href="https://cofoundy.dev/?utm_source=github&utm_medium=readme&utm_campaign=herdr-familiars">Cofoundy</a>, the agency that open-sources its own tools.</sub>
+
+<!-- VIDEO -->
 
 ![scout is asleep; familiar tell scout wakes it in its own tab, it finds the answer in the code, replies and falls back asleep](assets/demo.gif)
 
