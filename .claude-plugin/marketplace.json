@@ -1,0 +1,12 @@
+{
+  "name": "herdr-familiars",
+  "owner": { "name": "Cofoundy", "url": "https://cofoundy.dev" },
+  "metadata": {
+    "description": "Named Claude Code agents that live in Herdr, sleep when they're done and wake up when someone calls their name.",
+    "version": "0.1.0",
+    "repository": "https://github.com/cofoundy/herdr-familiars"
+  },
+  "plugins": [
+    { "name": "herdr-familiars", "description": "Named Claude Code agents that live in Herdr, sleep when they're done and wake up when someone calls their name.", "source": "./", "strict": false }
+  ]
+}

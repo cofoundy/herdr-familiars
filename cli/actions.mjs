@@ -1,0 +1,392 @@
+// What familiars do: be born, get a message, fall asleep, wake up. The CLI and the daemon both call these.
+import fs from "node:fs";
+import path from "node:path";
+import os from "node:os";
+import crypto from "node:crypto";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import * as store from "./store.mjs";
+import * as R from "./rules.mjs";
+import * as H from "./herdr.mjs";
+
+export const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "familiar.mjs");
+export const CARD_MOD = "familiar-card";
+const SHIM = path.join(os.homedir(), ".local", "bin", "familiar");
+
+export class Oops extends Error {}
+
+export function log(line) {
+  try {
+    fs.mkdirSync(store.paths().home, { recursive: true });
+    fs.appendFileSync(store.paths().log, `${new Date().toISOString()} ${line}\n`);
+  } catch { /* logging never breaks a familiar */ }
+}
+
+/** How agents should call the CLI: `familiar` when the shim is on PATH, else node + the full path. */
+export function cliRef() {
+  const onPath = (process.env.PATH ?? "").split(path.delimiter).includes(path.dirname(SHIM));
+  return fs.existsSync(SHIM) && onPath ? "familiar" : `node "${CLI}"`;
+}
+
+// ── faces ──
+export function faces(name) {
+  const dir = path.join(store.appHome(), "data", "familiars", "faces");
+  const out = {};
+  for (const mood of ["awake", "asleep"]) {
+    const file = path.join(dir, `${name}-${mood}.svg`);
+    if (!fs.existsSync(file)) store.writeAtomic(file, R.faceSvg(name, mood));
+    out[mood] = file;
+    out[`${mood}Rel`] = path.relative(store.appHome(), file);
+  }
+  return out;
+}
+
+/** Faces in herdr-spacebar's sidebar, when it is installed. Entries we wrote and no longer need go away. */
+export function paintLive(db = store.load()) {
+  const app = store.appHome();
+  if (!fs.existsSync(path.join(app, "mods", "spacebar"))) return false;
+  const file = path.join(app, "data", "spacebar", "live.json");
+  let live = {};
+  try { live = JSON.parse(fs.readFileSync(file, "utf8")); } catch { live = {}; }
+  const mine = new Set(db.liveKeys ?? []);
+  for (const k of mine) delete live[k];
+  const keys = [];
+  for (const f of Object.values(db.familiars)) {
+    if (!f.space) continue;
+    live[f.space] = R.liveEntry(f, faces(f.name));
+    keys.push(f.space);
+  }
+  store.writeAtomic(file, JSON.stringify(live, null, 2));
+  if (JSON.stringify(keys) !== JSON.stringify(db.liveKeys ?? [])) store.update((d) => { d.liveKeys = keys; });
+  return true;
+}
+
+// ── the daemon: one per machine, started on demand ──
+export function daemonPid() {
+  try {
+    const pid = Number(fs.readFileSync(store.paths().pid, "utf8"));
+    if (pid) { process.kill(pid, 0); return pid; }
+  } catch { /* not running */ }
+  return null;
+}
+
+export function ensureDaemon() {
+  if (process.env.FAMILIARS_NO_DAEMON) return null;
+  const pid = daemonPid();
+  if (pid) return pid;
+  fs.mkdirSync(store.paths().home, { recursive: true });
+  const out = fs.openSync(store.paths().log, "a");
+  const child = spawn(process.execPath, [CLI, "daemon", "run"], { detached: true, stdio: ["ignore", out, out], env: process.env });
+  child.unref();
+  return child.pid;
+}
+
+export function stopDaemon() {
+  const pid = daemonPid();
+  if (pid) try { process.kill(pid, "SIGTERM"); } catch { /* gone */ }
+  return pid;
+}
+
+// ── who am I ──
+export function me(db = store.load()) {
+  const byName = process.env.FAMILIAR_NAME && db.familiars[process.env.FAMILIAR_NAME];
+  if (byName) return byName;
+  const s = process.env.CLAUDE_CODE_SESSION_ID, t = process.env.HC_TERMINAL_ID;
+  return Object.values(db.familiars).find((f) => (s && f.session === s) || (t && f.terminal === t)) ?? null;
+}
+
+function need(db, name) {
+  const f = db.familiars[name];
+  if (!f) {
+    const known = Object.keys(db.familiars);
+    throw new Oops(`familiar: nobody is called "${name}"${known.length ? ` (there is ${known.join(", ")})` : ". Make one: familiar new <name>"}`);
+  }
+  return f;
+}
+
+function rename(sys, kind, id, name) {
+  if (id) H.appDo(sys, `${kind}.rename`, { id, name });
+}
+
+// ── born ──
+export function create(sys, { name, dir, about, flags = [] }) {
+  if (!R.validName(name)) throw new Oops("familiar: a name is lowercase letters, digits and dashes, starting with a letter (scout, pr-buddy)");
+  const folder = path.resolve(dir || process.cwd());
+  if (!fs.existsSync(folder)) throw new Oops(`familiar: no folder ${folder}`);
+  const f = { name, dir: folder, about: about || "", flags, session: crypto.randomUUID(), state: "awake", created: new Date().toISOString(), alarms: [] };
+  store.update((db) => {
+    if (db.familiars[name]) throw new Oops(`familiar: ${name} already exists (familiar ls)`);
+    db.familiars[name] = f;
+  });
+  const space = H.newId("sp"), tab = H.newId("tb");
+  const intro = `Hi ${name}, you were just created. Say hello in one line (who you are and what you do), then go to sleep until someone needs you.`;
+  const t = H.runInTab(sys, f, H.claudeArgv(f, { resume: false, prompt: intro, system: R.identityPrompt(f, cliRef()) }), { space, tab });
+  if (!t) {
+    store.update((db) => { delete db.familiars[name]; });
+    throw new Oops("familiar: Herdr didn't start the terminal (is herdr-core running? try `hc ls`)");
+  }
+  H.waitForTab(sys, tab);
+  rename(sys, "space", space, name);
+  rename(sys, "tab", tab, name);
+  store.update((db) => Object.assign(db.familiars[name], { space, tab, terminal: t }));
+  faces(name);
+  paintLive();
+  ensureDaemon();
+  log(`${name}: born in ${t}`);
+  return { ...f, space, tab, terminal: t };
+}
+
+/** This Claude Code session becomes a familiar (it gets its identity the next time it wakes). */
+export function adopt(sys, { name, about }) {
+  if (!R.validName(name)) throw new Oops("familiar: a name is lowercase letters, digits and dashes, starting with a letter");
+  const session = process.env.CLAUDE_CODE_SESSION_ID, t = process.env.HC_TERMINAL_ID;
+  if (!session || !t) throw new Oops("familiar: adopt runs inside Claude Code in a Herdr terminal (no CLAUDE_CODE_SESSION_ID or HC_TERMINAL_ID here)");
+  const place = H.placeOf(sys, t) ?? {};
+  const f = store.update((db) => {
+    if (db.familiars[name]) throw new Oops(`familiar: ${name} already exists`);
+    const taken = Object.values(db.familiars).find((x) => x.session === session);
+    if (taken) throw new Oops(`familiar: this session is already ${taken.name}`);
+    return (db.familiars[name] = { name, dir: process.cwd(), about: about || "", flags: [], session, state: "awake", created: new Date().toISOString(), alarms: [], terminal: t, space: place.space, tab: place.tab });
+  });
+  faces(name);
+  paintLive();
+  ensureDaemon();
+  return f;
+}
+
+// ── messages ──
+export function tell(sys, name, text, { from, kind = "message" } = {}) {
+  if (!String(text ?? "").trim()) throw new Oops("familiar: nothing to say (familiar tell <name> \"...\")");
+  const db = store.load();
+  need(db, name);
+  const sender = from || me(db)?.name || process.env.USER || "someone";
+  store.post(name, { from: sender, kind, text });
+  const r = reach(sys, name);
+  ensureDaemon();
+  return r;
+}
+
+/** Get the waiting messages to a familiar now if it can take them: deliver, wake, or leave them for the daemon. */
+export function reach(sys, name) {
+  const db = store.load();
+  const f = need(db, name);
+  const msgs = store.waiting(name);
+  if (!msgs.length) return { name, did: "nothing" };
+  const ls = H.hcLs(sys);
+  const st = f.terminal && ls ? R.terminalState(ls[f.terminal]) : "gone";
+  if (f.state === "asleep" || f.state === "stopped" || (ls && (st === "gone" || st === "shell"))) {
+    const t = wake(sys, name, { msgs });
+    return { name, did: "woke", terminal: t };
+  }
+  if (f.state === "falling") store.update((d) => { d.familiars[name].state = "awake"; }); // a message cancels the nap
+  if (st === "idle") {
+    deliver(sys, f, msgs);
+    return { name, did: "delivered", terminal: f.terminal };
+  }
+  return { name, did: "queued", state: st };
+}
+
+export function deliver(sys, f, msgs) {
+  const text = R.oneLine(msgs.map(R.letter).join("\n"), 4000);
+  const r = sys.exec("hc", ["send", f.terminal, text], { timeout: 90_000 });
+  if (r.code !== 0) { log(`${f.name}: hc send failed: ${r.stderr.trim()}`); return false; }
+  store.done(msgs);
+  log(`${f.name}: delivered ${msgs.length} message(s)`);
+  return true;
+}
+
+export function alarm(name, at, text) {
+  const when = R.parseWhen(at);
+  if (!when) throw new Oops(`familiar: I can't read the time "${at}" (use +30m, +2h, +1d, 09:30 or an ISO date)`);
+  const a = { id: crypto.randomBytes(4).toString("hex"), at: when.toISOString(), text: text || "wake up" };
+  store.update((db) => { need(db, name).alarms = [...(db.familiars[name].alarms ?? []), a]; });
+  ensureDaemon();
+  return a;
+}
+
+// ── sleep ──
+export function sleepRequest(sys, { why, note, until }) {
+  const db = store.load();
+  const f = me(db);
+  if (!f) throw new Oops("familiar: this session isn't a familiar. Make it one first: familiar adopt <name> --about \"...\"");
+  const t = process.env.HC_TERMINAL_ID || f.terminal;
+  const ls = H.hcLs(sys);
+  const a = until ? alarm(f.name, until, why || "wake up") : null;
+  store.update((d) => Object.assign(d.familiars[f.name], {
+    state: "falling", why: why || "", note: note || "", terminal: t, sleepAsked: new Date().toISOString(), sleepTurn: ls?.[t]?.turn ?? null, idleSeen: 0,
+  }));
+  paintLive();
+  ensureDaemon();
+  return { name: f.name, alarm: a, daemon: daemonPid() };
+}
+
+/** The daemon puts a familiar to sleep once its turn has ended: card beside its terminal, then the terminal goes. */
+export function doSleep(sys, name) {
+  const f = need(store.load(), name);
+  const place = f.terminal ? H.placeOf(sys, f.terminal) : null;
+  if (!place) {
+    store.update((d) => Object.assign(d.familiars[name], { state: "asleep", card: null, terminal: null, sleptAt: new Date().toISOString() }));
+    log(`${name}: asleep (its terminal was not on screen, no card)`);
+    return null;
+  }
+  const screen = sys.exec("hc", ["read", f.terminal, "--lines", "0"]);
+  if (screen.code === 0) store.writeAtomic(path.join(store.paths().screens, `${name}.txt`), screen.stdout);
+  const card = H.appDo(sys, "pane.split", { pane: place.pane, direction: "right", mod: CARD_MOD, props: { name } });
+  const cardPane = card.data?.pane;
+  if (!card.ok || !cardPane) {
+    store.update((d) => Object.assign(d.familiars[name], { state: "awake", lastError: `no card: ${card.err}` }));
+    log(`${name}: stays awake, Herdr didn't open the card (${card.err})`);
+    return null;
+  }
+  H.killTerminal(sys, f.terminal);
+  rename(sys, "tab", place.tab, `💤 ${name}`);
+  store.update((d) => Object.assign(d.familiars[name], {
+    state: "asleep", card: { pane: cardPane, tab: place.tab }, space: place.space, tab: place.tab, terminal: null, sleptAt: new Date().toISOString(), lastError: null,
+  }));
+  paintLive();
+  log(`${name}: asleep, card ${cardPane}`);
+  return cardPane;
+}
+
+// ── wake ──
+export function wake(sys, name, { msgs } = {}) {
+  const f = need(store.load(), name);
+  const letters = msgs ?? store.waiting(name);
+  const argv = H.claudeArgv(f, { resume: true, prompt: R.wakePrompt(f, letters), system: R.identityPrompt(f, cliRef()) });
+  let t = null, tab = f.tab, space = f.space;
+  if (f.card?.pane) {
+    const r = H.appDo(sys, "pane.split", { pane: f.card.pane, direction: "right", argv });
+    t = r.data?.terminal ?? null;
+    if (t) H.appDo(sys, "pane.close", { pane: f.card.pane });
+  }
+  if (!t && f.terminal) { // Claude exited and left its shell: the new one takes its place
+    const place = H.placeOf(sys, f.terminal);
+    if (place) {
+      t = H.appDo(sys, "pane.split", { pane: place.pane, direction: "right", argv }).data?.terminal ?? null;
+      if (t) { H.killTerminal(sys, f.terminal); tab = place.tab; space = place.space; }
+    }
+  }
+  if (!t) { // its tab is gone: a new tab in its space, or a new space
+    const keep = space && H.spaceExists(sys, space);
+    space = keep ? space : H.newId("sp");
+    tab = H.newId("tb");
+    t = H.runInTab(sys, f, argv, { space, tab });
+    if (!t) throw new Oops(`familiar: couldn't wake ${name} (Herdr didn't start the terminal)`);
+    H.waitForTab(sys, tab);
+    if (!keep) rename(sys, "space", space, name);
+  } else {
+    sys.exec("hc", ["label", t, `familiar.name=${name}`]);
+  }
+  rename(sys, "tab", tab, name);
+  store.done(letters);
+  store.update((d) => Object.assign(d.familiars[name], { state: "awake", terminal: t, card: null, tab, space, wokeAt: new Date().toISOString(), why: "", lastNote: f.note || "", note: "" }));
+  paintLive();
+  log(`${name}: awake in ${t} (${letters.length} message(s))`);
+  return t;
+}
+
+export function forget(sys, name) {
+  const f = need(store.load(), name);
+  if (f.card?.pane) H.appDo(sys, "pane.close", { pane: f.card.pane });
+  store.update((d) => { delete d.familiars[name]; });
+  paintLive();
+  return f;
+}
+
+/** A familiar has really lost its Claude: it had a minute to start (right after a start or a wake the terminal
+ * isn't listed yet, or its login shell is still on its way to Claude), and no claude runs in its foreground. */
+export function ended(sys, f, now = new Date()) {
+  const since = Date.parse(f.wokeAt || f.created || 0);
+  if (now - since < 60_000) return false;
+  const g = f.terminal ? H.hcGet(sys, f.terminal) : null;
+  if (!g || g.state !== "live") return true;
+  const argv = g.foreground?.argv ?? [];
+  return !argv.some((a) => /(^|\/)claude$/.test(a));
+}
+
+// ── one pass of the daemon ──
+export function tick(sys, now = new Date()) {
+  const ls = H.hcLs(sys);
+  if (!ls) return ["hc didn't answer"];
+  const out = [];
+  const db = store.load();
+  for (const f0 of Object.values(db.familiars)) {
+    const name = f0.name;
+    try {
+      const { due, later } = R.splitDue(f0, now);
+      if (due.length) {
+        for (const a of due) store.post(name, { from: "alarm", kind: "alarm", text: a.text });
+        store.update((d) => { if (d.familiars[name]) d.familiars[name].alarms = later; });
+        out.push(`${name}: ${due.length} alarm(s)`);
+      }
+      const f = store.load().familiars[name];
+      if (!f) continue;
+      const entry = f.terminal ? ls[f.terminal] : null;
+      const st = f.terminal ? R.terminalState(entry) : "gone";
+      if (f.state === "falling") {
+        if (entry && f.sleepTurn != null && entry.turn > f.sleepTurn + 1) { // its own turn ending counts one
+          store.update((d) => { d.familiars[name].state = "awake"; });
+          out.push(`${name}: someone wrote to it, no nap`);
+        } else if (st === "idle") {
+          const seen = (f.idleSeen ?? 0) + 1;
+          if (seen >= 2) { doSleep(sys, name); out.push(`${name}: asleep`); }
+          else store.update((d) => { d.familiars[name].idleSeen = seen; });
+        } else if (st === "gone" || st === "shell") {
+          doSleep(sys, name); out.push(`${name}: asleep (its Claude had ended)`);
+        }
+      } else if (f.state === "awake" && (st === "gone" || st === "shell") && ended(sys, f, now)) {
+        store.update((d) => { d.familiars[name].state = "stopped"; });
+        out.push(`${name}: its Claude ended (stopped)`);
+      }
+      if (store.waiting(name).length) {
+        const r = reach(sys, name);
+        if (r.did !== "queued" && r.did !== "nothing") out.push(`${name}: ${r.did}`);
+      }
+    } catch (e) {
+      out.push(`${name}: ${e.message}`);
+    }
+  }
+  return out;
+}
+
+// ── install ──
+export function setup(sys, { quiet = false } = {}) {
+  const app = store.appHome();
+  if (!fs.existsSync(app)) throw new Oops(`familiar: no Herdr app folder at ${app} (install Herdr from https://herdr.dev, or set HERDR_APP_HOME)`);
+  const src = path.join(path.dirname(CLI), "..", "mods", CARD_MOD);
+  const dst = path.join(app, "mods", CARD_MOD);
+  fs.mkdirSync(dst, { recursive: true });
+  for (const file of fs.readdirSync(src)) fs.copyFileSync(path.join(src, file), path.join(dst, file));
+  store.writeAtomic(path.join(app, "data", "familiars", "cli.json"), JSON.stringify({ node: nodePath(), cli: CLI, home: store.paths().home, version: version() }, null, 2));
+  fs.mkdirSync(path.dirname(SHIM), { recursive: true });
+  store.writeAtomic(SHIM, `#!/bin/sh\nexec "${nodePath()}" "${CLI}" "$@"\n`);
+  fs.chmodSync(SHIM, 0o755);
+  const check = sys.exec("herdr-app", ["check", dst], { timeout: 60_000 });
+  const lines = [
+    `card mod → ${dst} (${check.code === 0 ? "check passed" : `check FAILED: ${(check.stderr || check.stdout).trim()}`})`,
+    `command  → ${SHIM}${cliRef() === "familiar" ? "" : " (not on your PATH: add ~/.local/bin, or call it with node)"}`,
+  ];
+  if (!quiet) for (const l of lines) console.log(l);
+  return check.code === 0;
+}
+
+/** The node to record for the card and the shim: the one on PATH (survives upgrades), else this one. */
+export function nodePath() {
+  for (const dir of (process.env.PATH ?? "").split(path.delimiter)) {
+    const p = path.join(dir, "node");
+    try { fs.accessSync(p, fs.constants.X_OK); return p; } catch { /* next */ }
+  }
+  return process.execPath;
+}
+
+export function version() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(path.dirname(CLI), "..", "package.json"), "utf8")).version;
+  } catch { return "0.0.0"; }
+}
+
+export function installedVersion() {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(store.appHome(), "data", "familiars", "cli.json"), "utf8"));
+  } catch { return null; }
+}

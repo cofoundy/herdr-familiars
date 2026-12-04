@@ -1,0 +1,88 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import * as R from "../cli/rules.mjs";
+
+const now = new Date("2026-12-03T21:30:00");
+
+test("parseWhen reads relative times, a clock time and ISO dates", () => {
+  assert.equal(R.parseWhen("+30m", now).getTime(), now.getTime() + 30 * 60e3);
+  assert.equal(R.parseWhen("+2h", now).getTime(), now.getTime() + 2 * 3600e3);
+  assert.equal(R.parseWhen("+1d", now).getTime(), now.getTime() + 86400e3);
+  const later = R.parseWhen("22:15", now);
+  assert.equal(later.getDate(), 3); assert.equal(later.getHours(), 22);
+  const tomorrow = R.parseWhen("09:00", now); // already past today: tomorrow
+  assert.equal(tomorrow.getDate(), 4); assert.equal(tomorrow.getHours(), 9);
+  assert.equal(R.parseWhen("2026-12-25T10:00:00Z").toISOString(), "2026-12-25T10:00:00.000Z");
+  assert.equal(R.parseWhen("someday"), null);
+  assert.equal(R.parseWhen("25:00", now), null);
+  assert.equal(R.parseWhen(""), null);
+});
+
+test("names are short, lowercase and start with a letter", () => {
+  for (const ok of ["scout", "pr-buddy", "ci2"]) assert.ok(R.validName(ok), ok);
+  for (const bad of ["", "Scout", "2fast", "a b", "x".repeat(33), "../etc"]) assert.ok(!R.validName(bad), bad);
+});
+
+test("a message stays one line for Claude's prompt", () => {
+  assert.equal(R.oneLine("a\nb\r\n\nc"), "a ⏎ b ⏎ c");
+  assert.equal(R.oneLine("x".repeat(3000)).length, R.MAX_LINE);
+});
+
+test("letters say who sent them and point to the full text when it was long", () => {
+  assert.equal(R.letter({ from: "andre", text: "hi" }), "📨 andre: hi");
+  assert.equal(R.letter({ from: "alarm", kind: "alarm", text: "standup" }), "⏰ alarm: standup");
+  assert.match(R.letter({ from: "ci", kind: "webhook", text: "x", file: "/tmp/l.txt" }), /^🪝 ci: x \(full text: \/tmp\/l.txt\)$/);
+});
+
+test("the wake prompt carries the messages, why it slept and where it left off", () => {
+  const p = R.wakePrompt({ why: "the review", note: "fix the test first" }, [{ from: "ana", text: "LGTM with one nit" }]);
+  assert.equal(p, "📨 ana: LGTM with one nit You went to sleep because: the review. You left off at: fix the test first.");
+  assert.match(R.wakePrompt({}), /woken up by hand/);
+});
+
+test("the identity prompt names the familiar and how to sleep, alarm and talk", () => {
+  const p = R.identityPrompt({ name: "scout", about: "watches CI" }, "familiar");
+  for (const bit of ["You are scout", "watches CI", "familiar sleep", "familiar alarm scout", "familiar tell <name>"]) assert.ok(p.includes(bit), bit);
+});
+
+test("terminal states from hc rows and from hc get", () => {
+  assert.equal(R.terminalState(undefined), "gone");
+  assert.equal(R.terminalState({ state: "finished" }), "gone");
+  assert.equal(R.terminalState({ state: "live", agent: "zsh" }), "shell");
+  assert.equal(R.terminalState({ state: "live", agent: "claude-code", status: "working" }), "working");
+  assert.equal(R.terminalState({ state: "live", agent: "claude-code", status: "blocked" }), "blocked");
+  assert.equal(R.terminalState({ state: "live", agent: "claude-code", status: "done" }), "idle");
+  assert.equal(R.terminalState({ state: "live", status: { app: "claude-code", state: "idle" } }), "idle");
+});
+
+test("due alarms split from the later ones; the next one is the earliest", () => {
+  const f = { alarms: [{ at: "2026-12-04T09:00:00.000Z" }, { at: "2026-12-03T10:00:00.000Z" }] };
+  const { due, later } = R.splitDue(f, new Date("2026-12-03T12:00:00Z"));
+  assert.equal(due.length, 1); assert.equal(later.length, 1);
+  assert.equal(R.nextAlarm(f).at, "2026-12-03T10:00:00.000Z");
+});
+
+test("the card lists alarms first, then 'someone writes to it', then the webhook", () => {
+  const v = R.cardView({ name: "scout", state: "asleep", why: "CI", note: "n", sleptAt: "2026-12-03T21:00:00", alarms: [{ at: "2026-12-04T09:00:00", text: "check deploy" }] }, { webhook: "http://127.0.0.1:7717", waiting: 2 }, now);
+  assert.equal(v.wakes[0], "⏰ tomorrow 9:00 · check deploy");
+  assert.match(v.wakes[1], /familiar tell scout/);
+  assert.equal(v.wakes[2], "a webhook: POST http://127.0.0.1:7717/tell/scout");
+  assert.equal(v.since, "today 21:00");
+  assert.equal(v.waiting, 2);
+});
+
+test("faces are valid little SVGs, closed eyes when asleep", () => {
+  const awake = R.faceSvg("scout"), asleep = R.faceSvg("scout", "asleep");
+  assert.match(awake, /^<svg [^>]*viewBox="0 0 64 64">.*<\/svg>$/);
+  assert.ok(asleep.includes(">z</text>") && !awake.includes(">z</text>"));
+  assert.equal(R.colorOf("scout"), R.colorOf("scout"));
+});
+
+test("spacebar entries use only fields spacebar knows", () => {
+  const known = new Set(["icon", "motion", "badge", "alert", "tooltip", "label", "tone", "until", "frames", "every", "shape"]);
+  for (const state of ["asleep", "falling", "awake", "stopped"]) {
+    const e = R.liveEntry({ name: "s", state, why: "w", about: "a" }, { awake: "/a.svg", asleep: "/b.svg" });
+    for (const k of Object.keys(e)) assert.ok(known.has(k), `${state}: ${k}`);
+    if (e.label) assert.ok(e.label.length <= 16);
+  }
+});
