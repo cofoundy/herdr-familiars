@@ -42,7 +42,7 @@ Asleep, its tab shows who it is, what it's waiting for, what wakes it and where 
 
 ## Install
 
-You need Herdr, Claude Code and Node 18 or newer. In a terminal (not inside Claude):
+You need Herdr, Claude Code and Node 18 or newer (tested on macOS and Arch Linux with Claude Code 2.1.336). In a terminal (not inside Claude):
 
 ```sh
 claude plugin marketplace add cofoundy/herdr-familiars
