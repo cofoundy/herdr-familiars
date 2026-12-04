@@ -11,7 +11,7 @@ A familiar is a Claude Code session with a name, living in its own [Herdr](https
 
 <sub>Built by <a href="https://cofoundy.dev/?utm_source=github&utm_medium=readme&utm_campaign=herdr-familiars">Cofoundy</a>, the agency that open-sources its own tools.</sub>
 
-<!-- VIDEO -->
+![scout is asleep; familiar tell scout wakes it in its own tab, it finds the answer in the code, replies and falls back asleep](assets/demo.gif)
 
 ## What it looks like
 
