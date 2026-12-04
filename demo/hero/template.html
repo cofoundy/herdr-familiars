@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=__W__, height=__H__" />
+<title>herdr-hires</title>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@500&display=block" rel="stylesheet" />
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+html, body { width: __W__px; height: __H__px; overflow: hidden; }
+#root { position: relative; width: __W__px; height: __H__px; overflow: hidden; font-family: "Geist", Arial, sans-serif;
+  background: __BG__; color: __INK__; }
+.grain { position: absolute; inset: 0; background-image: radial-gradient(__DOT__ 1px, transparent 1.2px); background-size: 22px 22px; opacity: .5;
+  -webkit-mask-image: linear-gradient(110deg, transparent 30%, #000 75%); }
+.glow { position: absolute; border-radius: 50%; filter: blur(90px); }
+.copy { position: absolute; left: __CX__px; top: 0; height: __H__px; width: __CW__px; display: flex; flex-direction: column; justify-content: center; }
+.kick { display: flex; align-items: center; gap: 10px; font-family: "Geist Mono", monospace; font-size: __KS__px; font-weight: 500; color: __KICK__; letter-spacing: .02em; margin-bottom: __KM__px; }
+.kick b { width: 8px; height: 8px; border-radius: 50%; background: __KICK__; display: inline-block; }
+h1 { font-size: __HS__px; line-height: .98; font-weight: 800; letter-spacing: -0.055em; }
+h1 .ln { display: flex; align-items: center; gap: __HG__px; }
+h1 img { width: __FS__px; height: __FS__px; flex: none; }
+.sub { margin-top: __SM__px; font-size: __SS__px; line-height: 1.38; color: __MUTED__; letter-spacing: -0.01em; max-width: __SW__px; }
+.sub strong { color: __INK__; font-weight: 600; }
+.foot { position: absolute; left: __CX__px; bottom: __FB__px; display: flex; align-items: center; gap: 12px; font-size: __FTS__px; color: __MUTED__; font-weight: 500; }
+.foot .mono { font-family: "Geist Mono", monospace; color: __INK__; }
+.foot i { width: 4px; height: 4px; border-radius: 50%; background: __MUTED__; display: inline-block; }
+.panel { position: absolute; border-radius: 16px; overflow: hidden; background: #111214; border: 1px solid rgba(255,255,255,.14);
+  box-shadow: 0 1px 0 rgba(255,255,255,.08) inset, 0 40px 80px -20px rgba(10,0,40,.65), 0 12px 30px rgba(10,0,40,.35); }
+.panel img { display: block; width: 100%; height: auto; }
+.tag { position: absolute; display: flex; align-items: center; gap: 8px; padding: 9px 16px 9px 12px; border-radius: 999px;
+  background: __TAG__; color: __TAGINK__; font-size: __TS__px; font-weight: 700; letter-spacing: -0.01em; box-shadow: 0 10px 30px rgba(20,0,60,.35); white-space: nowrap; }
+.tag img { width: __TFS__px; height: __TFS__px; }
+.tag small { font-weight: 500; opacity: .75; font-size: .82em; }
+.tag code { font-family: "Geist Mono", monospace; font-weight: 500; font-size: .86em; padding: 3px 8px; border-radius: 6px; background: __CODEBG__; }
+</style>
+</head>
+<body>
+<div id="root" data-composition-id="hero" data-width="__W__" data-height="__H__" data-duration="1" data-no-timeline>
+  <div class="glow" style="__G1__"></div>
+  <div class="glow" style="__G2__"></div>
+  <div class="grain"></div>
+  __PANELS__
+  <div class="copy">
+    <div class="kick"><b></b>herdr-hires</div>
+    <h1>
+      <div class="ln"><img src="assets/cubes/scout-asleep.svg" alt="" />Sleep.</div>
+      <div class="ln"><img src="assets/cubes/medic-awake.svg" alt="" />Wake.</div>
+      <div class="ln"><img src="assets/cubes/weekly-awake.svg" alt="" />Work.</div>
+    </h1>
+    <p class="sub">Claude Code workers with <strong>a name, a face and a memory</strong>. Off the clock they cost nothing. Call one by name and it clocks in, in its own tab.</p>
+  </div>
+  <div class="foot"><span class="mono">claude plugin install herdr-hires</span><i></i><span>a Herdr mod</span></div>
+</div>
+</body>
+</html>

@@ -16,5 +16,5 @@ is HyperFrames (`demo/video/index.html`).
 | 8 | 27.3–30.3 | the card | Your own Claude Code. On your machine, on your own plan. |
 | 9 | 30.5–35 | end card: three faces, name, repo | herdr-hires · Claude Code agents that sleep until there's work |
 
-Takes: `demo/video/assets/*.png`, cropped from 1890×993 shots at zoom 1.3. Banners: `demo/banner.template.html`
-rendered per theme with `hyperframes snapshot demo/banner-<theme> --at 0`.
+Takes: `demo/video/assets/*.png`, cropped from 1890×993 shots at zoom 1.3. Banners and the gallery preview: `demo/hero/` (`python3 build.py <out>`: template.html + layouts.py,
+real takes in assets/, rendered with `hyperframes snapshot`).
