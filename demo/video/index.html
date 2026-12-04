@@ -29,14 +29,14 @@
       #b2 { left: 560px; top: 520px; width: 560px; height: 440px; background: #60a5fa; }
       #b3 { left: 120px; top: 640px; width: 520px; height: 400px; background: #f472b6; }
 
-      /* The Herdr tab: real takes, 1345x840 px, shown at 0.8178 (1100x687). */
-      #panel { position: absolute; left: 90px; top: 196px; width: 1100px; height: 687px; border-radius: 22px;
+      /* The Herdr window: real takes, 1890x993 px, shown at 0.6085 (1150x604). */
+      #panel { position: absolute; left: 70px; top: 238px; width: 1150px; height: 604px; border-radius: 22px;
         background: #16171a; border: 1px solid rgba(255, 255, 255, 0.10); overflow: hidden;
         box-shadow: 0 40px 120px rgba(0, 0, 0, 0.6); }
-      #zoom { position: absolute; left: 0; top: 0; width: 1100px; height: 687px; transform-origin: 0 0; }
-      .take { position: absolute; left: 0; top: 0; width: 1100px; height: 687px; opacity: 0; }
+      #zoom { position: absolute; left: 0; top: 0; width: 1150px; height: 604px; transform-origin: 0 0; }
+      .take { position: absolute; left: 0; top: 0; width: 1150px; height: 604px; opacity: 0; }
       #t-card0 { opacity: 1; }
-      .dim { position: absolute; left: 0; width: 1100px; background: rgba(7, 8, 10, 0.70); opacity: 0; }
+      .dim { position: absolute; left: 0; width: 1150px; background: rgba(7, 8, 10, 0.70); opacity: 0; }
       #dimTop { top: 0; height: 0; }
       #dimBot { bottom: 0; height: 0; }
 
@@ -91,7 +91,7 @@
 
         <div id="copy">
           <div id="c1" class="cap"><div class="big">ChatGPT has Dots.<br />Grok has Bots.</div></div>
-          <div id="c2" class="cap"><div class="big">Claude Code now has <em>hires</em>.</div><div class="sub">Workers with a name, a face and a desk of their own in Herdr.</div></div>
+          <div id="c2" class="cap"><div class="big">Claude Code now has <em>hires</em>.</div><div class="sub">Workers with a name, a face and a room of their own in Herdr.</div></div>
           <div id="c3" class="cap"><div class="big">Done for now? It sleeps.</div><div class="sub">Its process ends. Zero tokens, and its whole conversation kept.</div></div>
           <div id="c4" class="cap"><div class="kick">When there's work</div><div class="big">Call it by name.</div><div class="code">hire tell scout "…"</div></div>
           <div id="c5" class="cap"><div class="big">It wakes in its own tab.</div><div class="sub">Your message first, then the note it left for itself.</div></div>
@@ -116,10 +116,10 @@
       </div>
     </div>
     <script>
-      // Take px (1345x840) -> panel px: scale 0.8178.
-      const s = 1100 / 1345;
+      // Take px (1890x993) -> panel px: scale 0.6085.
+      const s = 1150 / 1890;
       const y = (v) => v * s;
-      const H = 687;
+      const H = 604;
       const tl = gsap.timeline({ paused: true });
       const capIn = (id, at) => tl.fromTo(id, { opacity: 0, y: 18, filter: "blur(10px)" }, { opacity: 1, y: 0, filter: "blur(0px)", duration: 0.55, ease: "power3.out" }, at);
       const capOut = (id, at) => tl.to(id, { opacity: 0, filter: "blur(8px)", duration: 0.3, ease: "power2.in" }, at);
@@ -128,14 +128,14 @@
         tl.to("#dimTop", { height: y(top), duration: d, ease: "power3.inOut" }, at);
         tl.to("#dimBot", { height: H - y(bot), duration: d, ease: "power3.inOut" }, at);
       };
-      const unspot = (at, d = 0.5) => spot(0, 840, at, d);
+      const unspot = (at, d = 0.5) => spot(0, 993, at, d);
       // Zoom the take so the band [top, bottom] (take px) fills more of the panel.
-      const zoomTo = (k, cx, cy, at, d = 0.8) => tl.to("#zoom", { scale: k, x: 550 - y(cx) * k, y: H / 2 - y(cy) * k, duration: d, ease: "power3.inOut" }, at);
+      const zoomTo = (k, cx, cy, at, d = 0.8) => tl.to("#zoom", { scale: k, x: 575 - y(cx) * k, y: H / 2 - y(cy) * k, duration: d, ease: "power3.inOut" }, at);
       const zoomOut = (at, d = 0.7) => tl.to("#zoom", { scale: 1, x: 0, y: 0, duration: d, ease: "power3.inOut" }, at);
       const swap = (from, to, at, d = 0.35) => { tl.to(to, { opacity: 1, duration: d, ease: "power2.inOut" }, at); tl.to(from, { opacity: 0, duration: d, ease: "power2.inOut" }, at + d * 0.6); };
 
       tl.set(["#dimTop", "#dimBot"], { height: 0, opacity: 1 }, 0);
-      tl.set("#zoom", { scale: 1.18, x: 550 - y(640) * 1.18, y: H / 2 - y(380) * 1.18 }, 0);
+      tl.set("#zoom", { scale: 1.12, x: 575 - y(1000) * 1.12, y: H / 2 - y(470) * 1.12 }, 0);
 
       // 1. The hook over the sleeping card. Frame 0 shows both (the thumbnail).
       tl.fromTo("#panel", { scale: 0.97 }, { scale: 1, duration: 3.4, ease: "power2.out" }, 0);
@@ -144,19 +144,19 @@
       // 2. Hires: face, name, what it does. Color comes up.
       tl.to(".blob", { opacity: 0.30, duration: 1.4, ease: "power2.out", stagger: 0.12 }, 3.3);
       capIn("#c2", 3.4);
-      zoomTo(1.5, 648, 330, 3.5);
+      zoomTo(1.9, 500, 250, 3.5); // the Hires list: face, name, what it does
       capOut("#c2", 6.9);
 
       // 3. Asleep: since when, what it waits for, where it left off.
       zoomOut(7.0);
-      spot(90, 340, 7.1);
+      spot(150, 400, 7.1);
       capIn("#c3", 7.2);
       capOut("#c3", 10.4);
       unspot(10.4);
 
       // 4. Call it by name: the command typed under its card.
       swap("#t-card0", "#t-typed", 10.6);
-      spot(430, 600, 10.8);
+      spot(560, 660, 10.8);
       capIn("#c4", 10.8);
       capOut("#c4", 13.6);
       unspot(13.5, 0.3);
@@ -165,7 +165,7 @@
       zoomOut(13.7, 0.5);
       swap("#t-typed", "#t-woke", 13.8, 0.25);
       swap("#t-woke", "#t-memory", 14.6, 0.3);
-      spot(300, 480, 14.9);
+      spot(640, 740, 14.9);
       capIn("#c5", 14.0);
       capOut("#c5", 17.6);
       unspot(17.5, 0.3);
@@ -175,7 +175,7 @@
       swap("#t-memory", "#t-working", 17.8, 0.3);
       capIn("#c6", 18.0);
       swap("#t-working", "#t-answer", 19.4, 0.3);
-      spot(230, 540, 19.8);
+      spot(580, 780, 19.8);
       // 7. And back to sleep.
       zoomOut(21.6, 0.5);
       unspot(21.6, 0.4);
@@ -183,8 +183,8 @@
       capOut("#c6", 22.6);
 
       // 8. The other wakers, on its own card.
-      spot(365, 540, 22.8);
-      zoomTo(1.3, 640, 450, 22.8);
+      spot(370, 575, 22.8);
+      zoomTo(1.4, 1210, 530, 22.8);
       tl.set(".waker", { opacity: 0 }, 0);
       capIn("#c7", 23.0);
       tl.fromTo(".waker", { opacity: 0, x: -14 }, { opacity: 1, x: 0, duration: 0.45, ease: "power3.out", stagger: 0.9 }, 23.3);
