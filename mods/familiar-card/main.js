@@ -87,12 +87,16 @@ export default class FamiliarCard extends View {
       .bg(t.surface).border_1().border_color(t.border).text_size(12.5).text_color(t.foreground)
       .hover((x) => x.bg(t.selected)).on_click((_e, cx) => { on(cx); cx.notify(); }).child(s);
 
-    const root = v_flex().id("familiar-card").size_full().items_center().justify_center().p(24).bg(t.background)
-      .text_color(t.foreground).track_focus(this.h).on_key_down((e, cx) => this.key(e, cx));
+    // Centered when it fits; in a short pane (a split under it) it starts at the top and scrolls, never clipped.
+    const tall = (this.size?.height ?? 0) >= 560;
+    const root = v_flex().id("familiar-card").size_full().items_center().when(tall, (el) => el.justify_center())
+      .overflow_y_scrollbar().p(tall ? 24 : 16).bg(t.background).text_color(t.foreground)
+      .on_size_change((size, cx) => { if (Math.abs((this.size?.height ?? 0) - size.height) > 4) { this.size = size; cx.notify(); } })
+      .track_focus(this.h).on_key_down((e, cx) => this.key(e, cx));
     if (!d) return root.child(text(this.error ?? "…", this.error ? t.blocked : t.dim));
     if (d.missing) return root.child(text(`${this.name} was forgotten. Close this pane whenever you like.`, t.dim));
 
-    return root.child(v_flex().w(460).gap(16)
+    return root.child(v_flex().w(460).flex_none().gap(tall ? 16 : 10)
       .child(h_flex().gap(14).items_center()
         .child(d.face ? image(d.face).size(64).flex_none() : div().size(64))
         .child(v_flex().gap(3).min_w(0)
