@@ -126,8 +126,10 @@ export function cardView(f, extra = {}, now = new Date()) {
 // ── faces: the cube of Cofoundy's isologo in flat isometric, the same family as Cofoundy's own agents ──
 // One light (top light, right base, left dark), no outlines, pill eyes that carry the state. Ported from
 // cofoundy-toolkit herdr-app/sesiones/caras.py (cube, eyes) and avatares.py (PALETA_PM: one fixed color per name).
-const PALETTE = ["#A78BFA", "#F472B6", "#22D3EE", "#FB923C", "#A3E635", "#FACC15", "#60A5FA", "#2DD4BF", "#E879F9",
-  "#FDA4AF", "#86EFAC", "#C4B5FD", "#F59E0B", "#F96A53", "#34D399", "#46A0D0"];
+// No coral, orange or red: a body that color reads as an alert all the time (cara.md). Same slots as before, so
+// a name keeps its color across versions.
+const PALETTE = ["#A78BFA", "#F472B6", "#22D3EE", "#818CF8", "#A3E635", "#FACC15", "#60A5FA", "#2DD4BF", "#E879F9",
+  "#38BDF8", "#86EFAC", "#C4B5FD", "#C084FC", "#4ADE80", "#34D399", "#46A0D0"];
 const MIDNIGHT = "#020916", EYE = "#F4F5EE", EYE_DARK = "#0B1A2E";
 
 /** A stable color per name, for its face. */
@@ -140,6 +142,11 @@ export function colorOf(name) {
 const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
 const mix = (a, p, b) => "#" + hex(a).map((x, i) => Math.round(x * (1 - p) + hex(b)[i] * p).toString(16).padStart(2, "0")).join("").toUpperCase();
 const n = (x) => +x.toFixed(1);
+const lum = (c) => hex(c).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; })
+  .reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0);
+const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+/** Ivory eyes, unless the face they sit on is so light that ivory nearly vanishes there. */
+export const eyeColor = (color) => (contrast(EYE, color) < 1.8 ? EYE_DARK : EYE);
 
 /** The cube with its eyes: pills (awake), a thin line (asleep). 64×64 SVG; asleep is dimmed, as in the sidebar. */
 export function faceSvg(name, mood = "awake", color = colorOf(name)) {
@@ -148,7 +155,7 @@ export function faceSvg(name, mood = "awake", color = colorOf(name)) {
   const poly = (pts, c) => `<polygon points="${pts.map(([x, y]) => `${x},${y}`).join(" ")}" fill="${c}" stroke="${c}"${J}/>`;
   const cube = poly([[50, 10], [88, 32], [50, 54], [12, 32]], top) + poly([[12, 32], [50, 54], [50, 96], [12, 74]], left)
     + poly([[50, 54], [88, 32], [88, 74], [50, 96]], color);
-  const col = hex(color).reduce((a, b) => a + b, 0) > 600 ? EYE_DARK : EYE;
+  const col = eyeColor(color);
   const [w, h, dy] = mood === "asleep" ? [13, 2.9, 4.2] : [11.3, 17.6, 0];
   const eye = (cx) => `<rect x="${n(cx - w / 2)}" y="${n(67 + dy - h / 2)}" width="${w}" height="${h}" rx="${n(Math.min(w, h) / 2)}" fill="${col}"/>`;
   const dim = mood === "asleep" ? ' opacity="0.7"' : "";

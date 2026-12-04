@@ -89,3 +89,11 @@ test("spacebar entries use only fields spacebar knows", () => {
     if (e.label) assert.ok(e.label.length <= 16);
   }
 });
+
+test("eyes stay visible: dark on light faces, ivory on the rest; no alert colors", () => {
+  assert.equal(R.eyeColor("#FACC15"), "#0B1A2E");
+  assert.equal(R.eyeColor("#22D3EE"), "#0B1A2E");
+  assert.equal(R.eyeColor("#A78BFA"), "#F4F5EE");
+  for (const name of ["a", "scout", "medic", "weekly", "deploy", "reviewer", "ci", "oncall", "pager", "x9"])
+    assert.ok(!["#FB923C", "#FDA4AF", "#F96A53", "#F59E0B"].includes(R.colorOf(name)));
+});
