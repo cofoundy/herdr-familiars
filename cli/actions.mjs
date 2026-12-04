@@ -395,7 +395,7 @@ export function setup(sys, { quiet = false } = {}) {
   const app = store.appHome();
   if (!fs.existsSync(app)) throw new Oops(`hire: no Herdr app folder at ${app} (install Herdr from https://herdr.dev, or set HERDR_APP_HOME)`);
   // before 0.2 this was herdr-familiars: its card, command and faces go; the store moves in store.homeDir()
-  for (const old of [path.join(app, "mods", "familiar-card"), path.join(app, "data", "familiars"), path.join(app, "data", "familiar-card"), path.join(path.dirname(SHIM), "familiar")])
+  for (const old of [path.join(app, "mods", "familiar-card"), path.join(app, "data", "familiars"), path.join(app, "data", "familiar-card")])
     fs.rmSync(old, { recursive: true, force: true });
   const src = path.join(path.dirname(CLI), "..", "mods", CARD_MOD);
   const dst = path.join(app, "mods", CARD_MOD);
@@ -405,6 +405,10 @@ export function setup(sys, { quiet = false } = {}) {
   fs.mkdirSync(path.dirname(SHIM), { recursive: true });
   store.writeAtomic(SHIM, `#!/bin/sh\nexec "${nodePath()}" "${CLI}" "$@"\n`);
   fs.chmodSync(SHIM, 0o755);
+  // its old name stays as an alias: a hire hired before 0.2 remembers `familiar` from its own conversation
+  const alias = path.join(path.dirname(SHIM), "familiar");
+  store.writeAtomic(alias, `#!/bin/sh\nexec "${nodePath()}" "${CLI}" "$@"\n`);
+  fs.chmodSync(alias, 0o755);
   const check = sys.exec("herdr-app", ["check", dst], { timeout: 60_000 });
   const lines = [
     `card mod → ${dst} (${check.code === 0 ? "check passed" : `check FAILED: ${(check.stderr || check.stdout).trim()}`})`,
