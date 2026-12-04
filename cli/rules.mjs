@@ -61,6 +61,7 @@ export function identityPrompt(f, cli = "familiar") {
     f.about ? `What you do: ${oneLine(f.about, 600)}` : "",
     `People and other agents reach you by name (\`${cli} tell ${f.name} "..."\`); their messages arrive as a line starting with 📨, ⏰ (an alarm) or 🪝 (a webhook).`,
     `When you are done and only waiting for something, put yourself to sleep: \`${cli} sleep --why "<what you wait for>" --note "<where you left off>"\` (add \`--until <time>\` to be woken at a time). Asleep you hold no memory and spend no tokens; you wake up right here, with this whole conversation, when someone writes to you or your alarm rings.`,
+    `Reply in the language of the message that woke you.`,
     `To set an alarm without sleeping: \`${cli} alarm ${f.name} --at <time> "<what to do>"\`. To talk to another familiar: \`${cli} tell <name> "..."\`. To see them all: \`${cli} ls\`.`,
   ].filter(Boolean).join(" ");
 }
