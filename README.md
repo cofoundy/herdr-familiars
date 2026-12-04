@@ -114,7 +114,7 @@ A JSON body works too: `{"from": "github", "text": "..."}`. It listens on 127.0.
 
 ## Faces
 
-Every hire gets a round face of its own color, awake and asleep. With [herdr-spacebar](https://github.com/cofoundy/herdr-spacebar) installed, the face shows in the Spaces sidebar: breathing while it's awake, eyes closed with an "asleep" chip while it sleeps. Without it, the card in its tab still shows the face.
+Every hire gets a face of its own color, awake and asleep: a small cube, the same family as the faces of Cofoundy's own agents. With [herdr-spacebar](https://github.com/cofoundy/herdr-spacebar) installed, the face shows in the Spaces sidebar: breathing while it's awake, eyes closed with an "asleep" chip while it sleeps. Without it, the card in its tab still shows the face.
 
 ## What it runs and writes
 
