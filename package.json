@@ -1,11 +1,11 @@
 {
-  "name": "herdr-familiars",
-  "version": "0.1.4",
+  "name": "herdr-hires",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "description": "Named Claude Code agents that live in Herdr, sleep when they're done and wake up when someone calls their name.",
   "license": "Apache-2.0",
-  "bin": { "familiar": "cli/familiar.mjs" },
+  "bin": { "hire": "cli/hire.mjs" },
   "engines": { "node": ">=18" },
   "scripts": { "test": "node --test tests/*.test.mjs" }
 }

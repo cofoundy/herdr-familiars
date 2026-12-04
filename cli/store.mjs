@@ -1,4 +1,4 @@
-// The store: one JSON file with the familiars, one folder of waiting messages per familiar.
+// The store: one JSON file with the hires, one folder of waiting messages per hire.
 // Every write goes to a temp file and is renamed, under a lock folder, so the CLI and the daemon never
 // read half a file or lose each other's change.
 import fs from "node:fs";
@@ -7,7 +7,14 @@ import os from "node:os";
 import crypto from "node:crypto";
 
 export function homeDir() {
-  return process.env.FAMILIARS_HOME || path.join(process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state"), "herdr-familiars");
+  if (process.env.HIRES_HOME) return process.env.HIRES_HOME;
+  const base = process.env.XDG_STATE_HOME || path.join(os.homedir(), ".local", "state");
+  const home = path.join(base, "herdr-hires"), before = path.join(base, "herdr-familiars"); // its name before 0.2
+  if (!fs.existsSync(home) && fs.existsSync(before)) try {
+    fs.renameSync(before, home);
+    if (fs.existsSync(path.join(home, "familiars.json"))) fs.renameSync(path.join(home, "familiars.json"), path.join(home, "hires.json"));
+  } catch { /* another process moved it */ }
+  return home;
 }
 export function appHome() {
   return process.env.HERDR_APP_HOME || path.join(os.homedir(), ".config", "herdr-app");
@@ -16,7 +23,7 @@ export const paths = () => {
   const h = homeDir();
   return {
     home: h,
-    db: path.join(h, "familiars.json"),
+    db: path.join(h, "hires.json"),
     lock: path.join(h, "lock"),
     inbox: path.join(h, "inbox"),
     letters: path.join(h, "letters"),
@@ -51,7 +58,7 @@ export function withLock(fn) {
       try {
         if (Date.now() - fs.statSync(lock).mtimeMs > 10_000) fs.rmSync(lock, { recursive: true, force: true });
       } catch { /* gone already */ }
-      if (i > 200) throw new Error("familiar: the store is locked (another familiar command is stuck?)");
+      if (i > 200) throw new Error("hire: the store is locked (another hire command is stuck?)");
       sleepMs(25);
     }
   }
@@ -65,9 +72,9 @@ export function withLock(fn) {
 export function load() {
   try {
     const d = JSON.parse(fs.readFileSync(paths().db, "utf8"));
-    return { version: 1, familiars: {}, ...d };
+    return { version: 1, hires: {}, ...d };
   } catch {
-    return { version: 1, familiars: {} };
+    return { version: 1, hires: {} };
   }
 }
 
@@ -97,7 +104,7 @@ export function saveConfig(c) {
   writeAtomic(paths().config, JSON.stringify(c, null, 2) + "\n");
 }
 
-// ── inbox: a message waits here until its familiar can read it ──
+// ── inbox: a message waits here until its hire can read it ──
 let seq = 0;
 const LONG = 1500; // longer than this, the full text goes to a file and the line points to it
 

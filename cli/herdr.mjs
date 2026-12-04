@@ -54,25 +54,25 @@ export function loginShell() {
   return process.env.SHELL || (os.platform() === "darwin" ? "/bin/zsh" : "/bin/bash");
 }
 
-/** The argv that starts (or resumes) a familiar's Claude Code in its folder, and leaves a shell when it exits. */
+/** The argv that starts (or resumes) a hire's Claude Code in its folder, and leaves a shell when it exits. */
 export function claudeArgv(f, { resume, prompt, system }) {
   const sh = loginShell();
   const claude = [
     "claude",
-    "--allowed-tools", "Bash(familiar *)", // a familiar sleeps, sets alarms and writes to others without a permission prompt
+    "--allowed-tools", "Bash(hire *)", // a hire sleeps, sets alarms and writes to others without a permission prompt
     ...(resume ? ["--resume", f.session] : ["--session-id", f.session]),
     "--name", f.name,
     "--append-system-prompt", system,
     ...(f.flags ?? []),
     ...(prompt ? [prompt] : []),
   ];
-  return [sh, "-lic", 'cd -- "$1" 2>/dev/null; shift; "$@"; exec "$0" -li', sh, f.dir, "env", `FAMILIAR_NAME=${f.name}`, ...claude];
+  return [sh, "-lic", 'cd -- "$1" 2>/dev/null; shift; "$@"; exec "$0" -li', sh, f.dir, "env", `HIRE_NAME=${f.name}`, ...claude];
 }
 
-/** A new terminal for the familiar in a space and tab (made if Herdr doesn't know them). → address or null */
+/** A new terminal for the hire in a space and tab (made if Herdr doesn't know them). → address or null */
 export function runInTab(sys, f, argv, { space, tab }) {
   const r = sys.exec("hc", ["run", "--bg", "--keep", "--no-parent", "--no-notify", "--json", "--cwd", f.dir,
-    "--label", `herdr.space=${space}`, "--label", `herdr.tab=${tab}`, "--label", `familiar.name=${f.name}`, "--", ...argv]);
+    "--label", `herdr.space=${space}`, "--label", `herdr.tab=${tab}`, "--label", `hire.name=${f.name}`, "--", ...argv]);
   return json(r)?.address ?? null;
 }
 

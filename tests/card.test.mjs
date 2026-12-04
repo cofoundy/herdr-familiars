@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { keyAction } from "../mods/familiar-card/keys.js";
+import { keyAction } from "../mods/hire-card/keys.js";
 
 test("enter or typing wakes it, h shows the screen, the rest does nothing", () => {
   assert.equal(keyAction({ keystroke: "enter" }), "wake");

@@ -1,9 +1,9 @@
-herdr-familiars
+herdr-hires
 Copyright 2026 Cofoundy SAC
 
 Licensed under the Apache License, Version 2.0 (LICENSE in this repository).
 
-The card (mods/familiar-card) is a Herdr mod written against Herdr's public mod API
+The card (mods/hire-card) is a Herdr mod written against Herdr's public mod API
 (https://herdr.dev); it contains no code copied from Herdr's shipped mods.
 
 Demo video music (demo/video/assets/music/, heard only in the rendered demo video)

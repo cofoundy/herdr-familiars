@@ -1,4 +1,4 @@
-// The whole life of a familiar against a fake Herdr: born, sleeps after its turn, wakes by name in the same
+// The whole life of a hire against a fake Herdr: born, sleeps after its turn, wakes by name in the same
 // tab, gets messages while busy, rings an alarm, comes back after its tab was closed.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -7,25 +7,25 @@ import os from "node:os";
 import path from "node:path";
 import { fakeHerdr } from "./fake-herdr.mjs";
 
-const root = fs.mkdtempSync(path.join(os.tmpdir(), "familiars-"));
-process.env.FAMILIARS_HOME = path.join(root, "state");
+const root = fs.mkdtempSync(path.join(os.tmpdir(), "hires-"));
+process.env.HIRES_HOME = path.join(root, "state");
 process.env.HERDR_APP_HOME = path.join(root, "herdr-app");
-process.env.FAMILIARS_NO_DAEMON = "1";
+process.env.HIRES_NO_DAEMON = "1";
 fs.mkdirSync(path.join(process.env.HERDR_APP_HOME, "mods", "spacebar"), { recursive: true });
 const A = await import("../cli/actions.mjs");
 const store = await import("../cli/store.mjs");
 
-const get = (n) => store.load().familiars[n];
+const get = (n) => store.load().hires[n];
 const idle = (h, t, turn) => Object.assign(h.terminals[t], { status: "idle", ...(turn != null ? { turn } : {}) });
 
-test("a familiar is born in its own space with its name and identity", () => {
+test("a hire is born in its own space with its name and identity", () => {
   const h = fakeHerdr();
   const f = A.create(h.sys, { name: "scout", dir: root, about: "watches CI" });
   assert.equal(get("scout").state, "awake");
   const argv = h.terminals[f.terminal].argv;
   assert.ok(argv.includes("--session-id") && argv.includes(f.session));
-  assert.ok(argv.includes("FAMILIAR_NAME=scout"));
-  assert.equal(argv[argv.indexOf("--allowed-tools") + 1], "Bash(familiar *)");
+  assert.ok(argv.includes("HIRE_NAME=scout"));
+  assert.equal(argv[argv.indexOf("--allowed-tools") + 1], "Bash(hire *)");
   assert.equal(argv[argv.indexOf("--allowed-tools") + 2].startsWith("--"), true, "the list ends before the prompt");
   assert.match(argv[argv.indexOf("--append-system-prompt") + 1], /You are scout/);
   assert.equal(h.spaces[f.space].name, "scout");
@@ -37,9 +37,9 @@ test("a familiar is born in its own space with its name and identity", () => {
 test("sleep waits for the turn to end, leaves a card and kills the terminal; a name wakes it in the same tab", () => {
   const h = fakeHerdr();
   const f = A.create(h.sys, { name: "scout", dir: root });
-  process.env.FAMILIAR_NAME = "scout"; process.env.HC_TERMINAL_ID = f.terminal;
+  process.env.HIRE_NAME = "scout"; process.env.HC_TERMINAL_ID = f.terminal;
   A.sleepRequest(h.sys, { why: "the review", note: "fix the test first" });
-  delete process.env.FAMILIAR_NAME; delete process.env.HC_TERMINAL_ID;
+  delete process.env.HIRE_NAME; delete process.env.HC_TERMINAL_ID;
   assert.equal(get("scout").state, "falling");
   A.tick(h.sys); // still working
   assert.equal(get("scout").state, "falling");
@@ -47,9 +47,9 @@ test("sleep waits for the turn to end, leaves a card and kills the terminal; a n
   A.tick(h.sys); A.tick(h.sys); // idle twice → asleep
   const asleep = get("scout");
   assert.equal(asleep.state, "asleep");
-  assert.ok(asleep.card?.pane && h.panes[asleep.card.pane].mod === "familiar-card");
+  assert.ok(asleep.card?.pane && h.panes[asleep.card.pane].mod === "hire-card");
   assert.equal(h.terminals[f.terminal], undefined, "its terminal is gone");
-  assert.equal(fs.readFileSync(path.join(process.env.FAMILIARS_HOME, "screens", "scout.txt"), "utf8"), "the last screen\n");
+  assert.equal(fs.readFileSync(path.join(process.env.HIRES_HOME, "screens", "scout.txt"), "utf8"), "the last screen\n");
   const live = JSON.parse(fs.readFileSync(path.join(process.env.HERDR_APP_HOME, "data", "spacebar", "live.json"), "utf8"));
   assert.equal(live[f.space].label, "asleep");
 
@@ -82,7 +82,7 @@ test("a message while it works waits for the end of the turn; when idle it's typ
 test("a message during the nap cancels it; a new turn before the nap cancels it too", () => {
   const h = fakeHerdr();
   const f = A.create(h.sys, { name: "nappy", dir: root });
-  process.env.FAMILIAR_NAME = "nappy";
+  process.env.HIRE_NAME = "nappy";
   A.sleepRequest(h.sys, {});
   idle(h, f.terminal);
   assert.equal(A.tell(h.sys, "nappy", "wait!", { from: "andre" }).did, "delivered");
@@ -91,16 +91,16 @@ test("a message during the nap cancels it; a new turn before the nap cancels it 
   Object.assign(h.terminals[f.terminal], { status: "idle", turn: 2 }); // its turn ended (1) and the person wrote again (2)
   A.tick(h.sys);
   assert.equal(get("nappy").state, "awake");
-  delete process.env.FAMILIAR_NAME;
+  delete process.env.HIRE_NAME;
   A.forget(h.sys, "nappy");
 });
 
-test("an alarm rings: a sleeping familiar wakes with it", () => {
+test("an alarm rings: a sleeping hire wakes with it", () => {
   const h = fakeHerdr();
   const f = A.create(h.sys, { name: "clock", dir: root });
-  process.env.FAMILIAR_NAME = "clock";
+  process.env.HIRE_NAME = "clock";
   A.sleepRequest(h.sys, { why: "nothing yet", until: "+1m" });
-  delete process.env.FAMILIAR_NAME;
+  delete process.env.HIRE_NAME;
   idle(h, f.terminal, 1); A.tick(h.sys); A.tick(h.sys);
   assert.equal(get("clock").state, "asleep");
   A.tick(h.sys, new Date(Date.now() + 30e3));
@@ -116,9 +116,9 @@ test("an alarm rings: a sleeping familiar wakes with it", () => {
 test("its tab was closed while asleep: it wakes in a new tab of its space", () => {
   const h = fakeHerdr();
   const f = A.create(h.sys, { name: "lost", dir: root });
-  process.env.FAMILIAR_NAME = "lost";
+  process.env.HIRE_NAME = "lost";
   A.sleepRequest(h.sys, {});
-  delete process.env.FAMILIAR_NAME;
+  delete process.env.HIRE_NAME;
   idle(h, f.terminal, 1); A.tick(h.sys); A.tick(h.sys);
   delete h.panes[get("lost").card.pane]; // the person closed the tab
   A.wake(h.sys, "lost");
@@ -129,7 +129,7 @@ test("its tab was closed while asleep: it wakes in a new tab of its space", () =
   A.forget(h.sys, "lost");
 });
 
-test("a familiar that just started is not taken for stopped", () => {
+test("a hire that just started is not taken for stopped", () => {
   const h = fakeHerdr();
   const f = A.create(h.sys, { name: "newborn", dir: root });
   Object.assign(h.terminals[f.terminal], { agent: "zsh", status: undefined, foreground: { argv: ["zsh"] } });
@@ -157,17 +157,17 @@ test("long messages go to a file and the line points to it", () => {
   A.forget(h.sys, "reader");
 });
 
-test("only one process wakes a familiar: a second wake while it's waking waits", () => {
+test("only one process wakes a hire: a second wake while it's waking waits", () => {
   const h = fakeHerdr();
   const f = A.create(h.sys, { name: "twin", dir: root });
-  process.env.FAMILIAR_NAME = "twin";
+  process.env.HIRE_NAME = "twin";
   A.sleepRequest(h.sys, {});
-  delete process.env.FAMILIAR_NAME;
+  delete process.env.HIRE_NAME;
   idle(h, f.terminal, 1); A.tick(h.sys); A.tick(h.sys);
   assert.equal(get("twin").state, "asleep");
   assert.equal(A.claimWake("twin"), true);   // the CLI's tell claimed it and is starting Claude…
   store.post("twin", { from: "x", text: "hi" });
-  A.tick(h.sys);                             // …the daemon sees a message for a sleeping familiar
+  A.tick(h.sys);                             // …the daemon sees a message for a sleeping hire
   const claudes = Object.values(h.terminals).filter((t) => t.state === "live" && t.argv?.includes("--resume"));
   assert.equal(claudes.length, 0, "the daemon did not start a second Claude");
   assert.equal(A.claimWake("twin"), false);

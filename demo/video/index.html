@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=1920, height=1080" />
-    <title>herdr-familiars demo</title>
+    <title>herdr-hires demo</title>
     <script src="https://cdn.jsdelivr.net/npm/gsap@3.15.0/dist/gsap.min.js"></script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=block" rel="stylesheet" />
@@ -21,7 +21,7 @@
       #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; font-family: var(--font-display); color: var(--ink); }
       #stage { position: absolute; inset: 0; }
 
-      /* Light behind the panel: the familiars' own colors. */
+      /* Light behind the panel: the hires' own colors. */
       .blob { position: absolute; border-radius: 50%; filter: blur(110px); opacity: 0; }
       #b1 { left: 40px; top: 80px; width: 620px; height: 460px; background: #9b51e0; }
       #b2 { left: 560px; top: 520px; width: 560px; height: 440px; background: #00b8a9; }
@@ -65,7 +65,7 @@
   <body>
     <div id="root" data-composition-id="main" data-start="0" data-duration="35" data-width="1920" data-height="1080">
       <!-- Music: "Chill Lofi Melody Loop 95 BPM" by holizna, CC0 (https://freesound.org/people/holizna/sounds/629147/).
-           Muffled and low from frame 0, it opens up when familiars appear at 3.4 s. -->
+           Muffled and low from frame 0, it opens up when hires appear at 3.4 s. -->
       <audio id="bed" src="assets/music/holizna-chill-lofi-melody-loop-95bpm.mp3" data-start="0" data-duration="35" data-media-start="0" data-track-index="2"
         data-fx-chain="{&quot;version&quot;:1,&quot;nodes&quot;:[{&quot;type&quot;:&quot;lowpass&quot;,&quot;id&quot;:&quot;n1&quot;,&quot;label&quot;:&quot;Muffle until the reveal&quot;,&quot;params&quot;:{&quot;frequency&quot;:350,&quot;q&quot;:1.4,&quot;poles&quot;:&quot;2&quot;}}]}"
         data-automation="{&quot;version&quot;:1,&quot;lanes&quot;:[{&quot;target&quot;:&quot;volume&quot;,&quot;points&quot;:[{&quot;t&quot;:0,&quot;v&quot;:0},{&quot;t&quot;:0.6,&quot;v&quot;:0.34},{&quot;t&quot;:3.2,&quot;v&quot;:0.4},{&quot;t&quot;:3.5,&quot;v&quot;:0.55},{&quot;t&quot;:30.4,&quot;v&quot;:0.55},{&quot;t&quot;:30.8,&quot;v&quot;:0.62},{&quot;t&quot;:33,&quot;v&quot;:0.62},{&quot;t&quot;:35,&quot;v&quot;:0,&quot;curve&quot;:0.3}]},{&quot;target&quot;:&quot;fx.n1.frequency&quot;,&quot;points&quot;:[{&quot;t&quot;:0,&quot;v&quot;:350},{&quot;t&quot;:2.9,&quot;v&quot;:900,&quot;curve&quot;:0.6},{&quot;t&quot;:3.5,&quot;v&quot;:20000,&quot;curve&quot;:-0.4}]},{&quot;target&quot;:&quot;fx.n1.q&quot;,&quot;points&quot;:[{&quot;t&quot;:0,&quot;v&quot;:1.4},{&quot;t&quot;:2.9,&quot;v&quot;:2.2},{&quot;t&quot;:3.5,&quot;v&quot;:0.707}]}]}"></audio>
@@ -87,15 +87,15 @@
 
         <div id="copy">
           <div id="c1" class="cap"><div class="big">ChatGPT has Dots.<br />Grok has Bots.</div></div>
-          <div id="c2" class="cap"><div class="big">Claude Code now has <em>familiars</em>.</div><div class="sub">Agents with a name, a face and a home of their own in Herdr.</div></div>
+          <div id="c2" class="cap"><div class="big">Claude Code now has <em>hires</em>.</div><div class="sub">Agents with a name, a face and a home of their own in Herdr.</div></div>
           <div id="c3" class="cap"><div class="big">Done for now? It sleeps.</div><div class="sub">Its process ends. Zero tokens, and its whole conversation kept.</div></div>
-          <div id="c4" class="cap"><div class="kick">When there's work</div><div class="big">Call it by name.</div><div class="code">familiar tell scout "…"</div></div>
+          <div id="c4" class="cap"><div class="kick">When there's work</div><div class="big">Call it by name.</div><div class="code">hire tell scout "…"</div></div>
           <div id="c5" class="cap"><div class="big">It wakes in its own tab.</div><div class="sub">With everything it knew, and the note it left for itself.</div></div>
           <div id="c6" class="cap"><div class="big">And gets to work.</div><div class="sub">Reads the code, answers, and goes back to sleep.</div></div>
           <div id="c7" class="cap"><div class="kick">It also wakes when</div>
             <div class="waker"><div class="ic" style="background:#9b51e0"></div>an alarm rings<span>it sets its own</span></div>
             <div class="waker"><div class="ic" style="background:#00b8a9"></div>a webhook hits<span>CI, cron, a form</span></div>
-            <div class="waker"><div class="ic" style="background:#ff7a59"></div>another familiar writes</div>
+            <div class="waker"><div class="ic" style="background:#ff7a59"></div>another hire writes</div>
           </div>
           <div id="c8" class="cap"><div class="big">Your own Claude Code.</div><div class="sub">On your machine, on your own plan.</div></div>
         </div>
@@ -104,9 +104,9 @@
           <div class="row endpart" id="end-faces">
             <img src="assets/faces/scout-asleep.svg" alt="" /><img src="assets/faces/deploy-awake.svg" alt="" /><img src="assets/faces/weekly-asleep.svg" alt="" />
           </div>
-          <h1 class="endpart" id="end-name">herdr-familiars</h1>
+          <h1 class="endpart" id="end-name">herdr-hires</h1>
           <div class="endpart line" id="end-line">Claude Code agents that sleep until there's work</div>
-          <div class="endpart install" id="end-install">github.com/cofoundy/herdr-familiars</div>
+          <div class="endpart install" id="end-install">github.com/cofoundy/herdr-hires</div>
           <div class="endpart credits" id="end-credits">Open source · Apache-2.0 · by Cofoundy</div>
         </div>
       </div>
@@ -137,7 +137,7 @@
       tl.fromTo("#panel", { scale: 0.97 }, { scale: 1, duration: 3.4, ease: "power2.out" }, 0);
       tl.set("#c1", { opacity: 1 }, 0); capOut("#c1", 3.0);
 
-      // 2. Familiars: face, name, what it does. Color comes up.
+      // 2. Hires: face, name, what it does. Color comes up.
       tl.to(".blob", { opacity: 0.30, duration: 1.4, ease: "power2.out", stagger: 0.12 }, 3.3);
       capIn("#c2", 3.4);
       zoomTo(1.5, 665, 265, 3.5);

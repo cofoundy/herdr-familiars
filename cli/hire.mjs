@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// familiar — named Claude Code agents that live in Herdr, sleep when they're done and wake when someone calls them.
+// hire — named Claude Code agents that live in Herdr, sleep when they're done and wake when someone calls them.
 import fs from "node:fs";
 import http from "node:http";
 import crypto from "node:crypto";
@@ -8,22 +8,23 @@ import * as R from "./rules.mjs";
 import * as A from "./actions.mjs";
 import { realSys } from "./herdr.mjs";
 
-const HELP = `familiar — named Claude Code agents in Herdr that sleep until someone needs them
+const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asleep until there's work
 
-  familiar new <name> [--dir D] [--about "what it does"] [-- <claude flags>]
-                                   make one: its own space, its face, its first hello
-  familiar tell <name> <message…>  write to it; asleep, it wakes up with your message
-  familiar alarm <name> --at <when> [message]   wake it at a time (+30m, +2h, +1d, 09:30, ISO)
-  familiar sleep [--why W] [--note N] [--until <when>]
-                                   (inside a familiar) fall asleep when this turn ends
-  familiar wake <name>             wake it now, by hand
-  familiar ls [--json]             who exists, awake or asleep, and what wakes them
-  familiar adopt <name> [--about A]   this Claude Code session becomes a familiar
-  familiar forget <name>           remove it (its conversation stays in Claude Code)
-  familiar screen <name>           its last screen before it fell asleep
-  familiar webhook on [--port N] [--host H] | off   let anything POST /tell/<name>
-  familiar setup                   install the card into Herdr and the familiar command
-  familiar daemon status|stop      the small process that rings alarms and puts familiars to sleep
+  hire <name> --about "what it does" [--dir D] [-- <claude flags>]
+                                        hire one: its own space, its face, its first hello
+  hire tell <name> <message…>           write to it; asleep, it wakes up with your message
+  hire alarm <name> --at <when> [msg]   wake it at a time (+30m, +2h, +1d, 09:30, ISO)
+  hire sleep [--why W] [--note N] [--until <when>]
+                                        (inside a hire) fall asleep when this turn ends
+  hire wake <name>                      wake it now, by hand
+  hire ls [--json]                      who exists, awake or asleep, and what wakes them
+  hire adopt <name> [--about A]         this Claude Code session becomes a hire
+  hire forget <name>                    remove it (its conversation stays in Claude Code)
+  hire screen <name>                    its last screen before it fell asleep
+  hire webhook on [--port N] [--host H] | off   let anything POST /tell/<name>
+  hire setup                            install the card into Herdr and the hire command
+  hire daemon status|stop               the small process that rings alarms and puts hires to sleep
+  (hire new <name> … works too)
 `;
 
 function parse(argv) {
@@ -79,11 +80,11 @@ async function daemonRun() {
       if (fs.readFileSync(pid, "utf8").trim() !== String(process.pid)) break; // another daemon took over
     } catch { break; }
     const db = store.load();
-    const n = Object.keys(db.familiars).length;
+    const n = Object.keys(db.hires).length;
     empty = n ? 0 : empty + 1;
     if (empty > 150 && !server) break; // nobody to look after for 5 minutes
     if (n) for (const l of A.tick(sys)) A.log(l);
-    const busy = Object.values(db.familiars).some((f) => f.state === "falling") || Object.keys(db.familiars).some((k) => store.waiting(k).length);
+    const busy = Object.values(db.hires).some((f) => f.state === "falling") || Object.keys(db.hires).some((k) => store.waiting(k).length);
     await new Promise((r) => setTimeout(r, busy ? 1000 : 2000));
   }
   A.log(`daemon ${process.pid} down`);
@@ -113,6 +114,13 @@ function webhook(sys, w, req, res) {
   });
 }
 
+/** Hire one: its own space, its name and what it does. */
+function hireOne(sys, name, opt, rest) {
+  const f = A.create(sys, { name, dir: opt.dir, about: typeof opt.about === "string" ? opt.about : "", flags: rest });
+  console.log(`${f.name} is hired, in a space of its own (terminal ${f.terminal}). It will say hello, then fall asleep.\nWrite to it any time: hire tell ${f.name} "…"`);
+  return 0;
+}
+
 async function main(argv) {
   const sys = realSys;
   const [cmd, ...more] = argv;
@@ -123,14 +131,12 @@ async function main(argv) {
     case "--version": case "version":
       console.log(A.version()); return 0;
     case "new": {
-      if (!pos[0]) throw new A.Oops("familiar new <name> [--dir D] [--about \"...\"]");
-      const f = A.create(sys, { name: pos[0], dir: opt.dir, about: typeof opt.about === "string" ? opt.about : "", flags: rest });
-      console.log(`${f.name} is born in its own space (terminal ${f.terminal}). It will say hello, then fall asleep.\nWrite to it any time: familiar tell ${f.name} "…"`);
-      return 0;
+      if (!pos[0]) throw new A.Oops("hire <name> --about \"...\" [--dir D]   (or: hire new <name>)");
+      return hireOne(sys, pos[0], opt, rest);
     }
     case "tell": case "send": {
       const [name, ...words] = pos;
-      if (!name) throw new A.Oops("familiar tell <name> <message…>");
+      if (!name) throw new A.Oops("hire tell <name> <message…>");
       let text = words.join(" ");
       if (!text && !process.stdin.isTTY) text = fs.readFileSync(0, "utf8");
       const r = A.tell(sys, name, text, { from: typeof opt.from === "string" ? opt.from : undefined });
@@ -139,35 +145,35 @@ async function main(argv) {
     }
     case "alarm": {
       const [name, ...words] = pos;
-      if (!name || typeof opt.at !== "string") throw new A.Oops("familiar alarm <name> --at <when> [message]");
+      if (!name || typeof opt.at !== "string") throw new A.Oops("hire alarm <name> --at <when> [message]");
       const a = A.alarm(name, opt.at, words.join(" "));
       console.log(`⏰ ${name} · ${R.shortTime(a.at)} · ${a.text}`);
       return 0;
     }
     case "sleep": {
       const r = A.sleepRequest(sys, { why: opt.why === true ? "" : opt.why, note: opt.note === true ? "" : opt.note, until: typeof opt.until === "string" ? opt.until : undefined });
-      const wakes = [`someone runs: familiar tell ${r.name} "…"`];
+      const wakes = [`someone runs: hire tell ${r.name} "…"`];
       if (r.alarm) wakes.unshift(`its alarm at ${R.shortTime(r.alarm.at)}`);
-      console.log(`${r.name} falls asleep as soon as this turn ends: end your turn now, with no more tool calls.\nIt wakes when ${wakes.join(", or ")}.${r.daemon ? "" : "\nWARNING: the familiar daemon isn't running; run `familiar daemon status`."}`);
+      console.log(`${r.name} falls asleep as soon as this turn ends: end your turn now, with no more tool calls.\nIt wakes when ${wakes.join(", or ")}.${r.daemon ? "" : "\nWARNING: the hire daemon isn't running; run `hire daemon status`."}`);
       return 0;
     }
     case "wake": {
-      if (!pos[0]) throw new A.Oops("familiar wake <name>");
+      if (!pos[0]) throw new A.Oops("hire wake <name>");
       const t = A.wake(sys, pos[0]);
       console.log(`${pos[0]} is awake (${t})`);
       return 0;
     }
     case "ls": {
       const db = store.load();
-      const fs_ = Object.values(db.familiars);
-      if (opt.json) { console.log(JSON.stringify({ familiars: fs_.map((f) => ({ ...f, waiting: store.waiting(f.name).length })), daemon: A.daemonPid() }, null, 2)); return 0; }
-      if (!fs_.length) { console.log("No familiars yet. Make one: familiar new <name> --about \"what it does\""); return 0; }
+      const fs_ = Object.values(db.hires);
+      if (opt.json) { console.log(JSON.stringify({ hires: fs_.map((f) => ({ ...f, waiting: store.waiting(f.name).length })), daemon: A.daemonPid() }, null, 2)); return 0; }
+      if (!fs_.length) { console.log("No hires yet. Make one: hire new <name> --about \"what it does\""); return 0; }
       for (const f of fs_) console.log(line(f));
-      if (!A.daemonPid()) console.log("\n(daemon not running: alarms won't ring. `familiar daemon status` starts it)");
+      if (!A.daemonPid()) console.log("\n(daemon not running: alarms won't ring. `hire daemon status` starts it)");
       return 0;
     }
     case "card": { // read by the card mod
-      const f = store.load().familiars[pos[0]];
+      const f = store.load().hires[pos[0]];
       if (!f) { console.log(JSON.stringify({ missing: true, name: pos[0] })); return 0; }
       A.ensureDaemon();
       console.log(JSON.stringify(R.cardView(f, { face: A.faces(f.name).asleepRel, waiting: store.waiting(f.name).length, webhook: webhookUrl() })));
@@ -175,18 +181,18 @@ async function main(argv) {
     }
     case "screen": {
       const file = `${store.paths().screens}/${pos[0]}.txt`;
-      if (!fs.existsSync(file)) throw new A.Oops(`familiar: no screen saved for ${pos[0]}`);
+      if (!fs.existsSync(file)) throw new A.Oops(`hire: no screen saved for ${pos[0]}`);
       process.stdout.write(fs.readFileSync(file, "utf8"));
       return 0;
     }
     case "adopt": {
-      if (!pos[0]) throw new A.Oops("familiar adopt <name> [--about \"...\"]");
+      if (!pos[0]) throw new A.Oops("hire adopt <name> [--about \"...\"]");
       const f = A.adopt(sys, { name: pos[0], about: typeof opt.about === "string" ? opt.about : "" });
-      console.log(`This session is now ${f.name}. Others reach it with: familiar tell ${f.name} "…". Put it to sleep with: familiar sleep --why "…"`);
+      console.log(`This session is now ${f.name}. Others reach it with: hire tell ${f.name} "…". Put it to sleep with: hire sleep --why "…"`);
       return 0;
     }
     case "forget": case "rm": {
-      if (!pos[0]) throw new A.Oops("familiar forget <name>");
+      if (!pos[0]) throw new A.Oops("hire forget <name>");
       A.forget(sys, pos[0]);
       console.log(`${pos[0]} is forgotten (its Claude Code conversation is still on disk)`);
       return 0;
@@ -194,7 +200,7 @@ async function main(argv) {
     case "webhook": {
       const c = store.config();
       if (pos[0] === "off") { delete c.webhook; store.saveConfig(c); A.stopDaemon(); A.ensureDaemon(); console.log("webhook off"); return 0; }
-      if (pos[0] !== "on") { console.log(webhookUrl() ? `on: ${webhookUrl()} (token in ${store.paths().config})` : "off (familiar webhook on)"); return 0; }
+      if (pos[0] !== "on") { console.log(webhookUrl() ? `on: ${webhookUrl()} (token in ${store.paths().config})` : "off (hire webhook on)"); return 0; }
       c.webhook = { port: Number(opt.port || c.webhook?.port || 7717), host: typeof opt.host === "string" ? opt.host : c.webhook?.host || "127.0.0.1", token: c.webhook?.token || crypto.randomBytes(24).toString("hex") };
       store.saveConfig(c);
       A.stopDaemon();
@@ -209,7 +215,7 @@ async function main(argv) {
       try {
         const inst = A.installedVersion();
         if (!inst || inst.version !== A.version() || inst.cli !== A.CLI) A.setup(sys, { quiet: true });
-        if (Object.keys(store.load().familiars).length) A.ensureDaemon();
+        if (Object.keys(store.load().hires).length) A.ensureDaemon();
       } catch (e) { A.log(`hook: ${e.message}`); }
       return 0;
     }
@@ -222,7 +228,9 @@ async function main(argv) {
       return 0;
     }
     default:
-      console.error(`familiar: no command "${cmd}"\n\n${HELP}`);
+      // `hire scout --about "…"`: a name with --about or --dir hires it (a typo of a command has neither)
+      if (/^[a-z][a-z0-9-]*$/.test(cmd) && (typeof opt.about === "string" || typeof opt.dir === "string")) return hireOne(sys, cmd, opt, rest);
+      console.error(`hire: no command "${cmd}"\n\n${HELP}`);
       return 2;
   }
 }

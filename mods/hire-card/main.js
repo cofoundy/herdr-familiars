@@ -1,6 +1,6 @@
-// The card of a sleeping familiar (herdr-familiars). It takes the familiar's tab while it sleeps: no process,
+// The card of a sleeping hire (herdr-hires). It takes the hire's tab while it sleeps: no process,
 // just who it is, what it waits for, what wakes it and where it left off. Enter (or typing) wakes it right here;
-// h shows its last screen. The data comes from `familiar card <name> --json`.
+// h shows its last screen. The data comes from `hire card <name> --json`.
 import { View, div, image } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, exec, appHome, props, nextCommand, readTextFile, watchFolder, run } from "herdr";
@@ -8,7 +8,7 @@ import { keyAction } from "./keys.js";
 
 const REFRESH_MS = 20000;
 
-export default class FamiliarCard extends View {
+export default class HireCard extends View {
   init(p, cx) {
     this.name = (p ?? props() ?? {}).name;
     this.data = null;
@@ -32,19 +32,19 @@ export default class FamiliarCard extends View {
   }
 
   async findCli() {
-    try { return JSON.parse((await readTextFile(`${appHome()}/data/familiars/cli.json`)) ?? "null"); } catch { return null; }
+    try { return JSON.parse((await readTextFile(`${appHome()}/data/hires/cli.json`)) ?? "null"); } catch { return null; }
   }
 
-  async familiar(args) {
-    if (!this.cli) throw new Error("familiar isn't set up: run `familiar setup`");
+  async hire(args) {
+    if (!this.cli) throw new Error("hire isn't set up: run `hire setup`");
     return exec(this.cli.node, [this.cli.cli, ...args], { timeout: 60000 });
   }
 
   async read(cx) {
-    if (!this.name) { this.error = "no familiar name in this card's props"; cx.notify(); return; }
+    if (!this.name) { this.error = "no hire name in this card's props"; cx.notify(); return; }
     try {
-      const r = await this.familiar(["card", this.name]);
-      if (r.code !== 0) throw new Error((r.stderr || r.stdout || "familiar card failed").trim().split("\n").pop());
+      const r = await this.hire(["card", this.name]);
+      if (r.code !== 0) throw new Error((r.stderr || r.stdout || "hire card failed").trim().split("\n").pop());
       this.data = JSON.parse(r.stdout);
       this.error = null;
     } catch (e) { this.error = String(e?.message ?? e); }
@@ -58,7 +58,7 @@ export default class FamiliarCard extends View {
     cx.notify();
     cx.spawn(async (cx) => {
       try {
-        const r = await this.familiar(["wake", this.name]);
+        const r = await this.hire(["wake", this.name]);
         if (r.code !== 0) throw new Error((r.stderr || r.stdout || "couldn't wake it").trim().split("\n").pop());
       } catch (e) { this.error = String(e?.message ?? e); this.waking = false; }
       cx.notify();
@@ -89,7 +89,7 @@ export default class FamiliarCard extends View {
 
     // Centered when it fits; in a short pane (a split under it) it starts at the top and scrolls, never clipped.
     const tall = (this.size?.height ?? 0) >= 560;
-    const root = v_flex().id("familiar-card").size_full().items_center().when(tall, (el) => el.justify_center())
+    const root = v_flex().id("hire-card").size_full().items_center().when(tall, (el) => el.justify_center())
       .overflow_y_scrollbar().p(tall ? 24 : 16).bg(t.background).text_color(t.foreground)
       .on_size_change((size, cx) => { if (Math.abs((this.size?.height ?? 0) - size.height) > 4) { this.size = size; cx.notify(); } })
       .track_focus(this.h).on_key_down((e, cx) => this.key(e, cx));
@@ -110,8 +110,8 @@ export default class FamiliarCard extends View {
       .when(d.waiting > 0, (el) => el.child(text(`${d.waiting} message${d.waiting === 1 ? "" : "s"} waiting: waking up…`, t.working)))
       .when(Boolean(this.error), (el) => el.child(text(this.error, t.blocked)))
       .child(h_flex().gap(8).pt(4)
-        .child(button("familiar-wake", "⏎  Wake now", (cx) => this.wake(cx)))
-        .child(button("familiar-screen", "h  Last screen", () => this.screen())))
+        .child(button("hire-wake", "⏎  Wake now", (cx) => this.wake(cx)))
+        .child(button("hire-screen", "h  Last screen", () => this.screen())))
       .child(div().text_size(11).text_color(t.dim).child("Asleep, it holds no memory and spends no tokens. Its whole conversation comes back when it wakes.")));
   }
 }

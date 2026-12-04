@@ -40,9 +40,9 @@ test("the wake prompt carries the messages, why it slept and where it left off",
   assert.match(R.wakePrompt({}), /woken up by hand/);
 });
 
-test("the identity prompt names the familiar and how to sleep, alarm and talk", () => {
-  const p = R.identityPrompt({ name: "scout", about: "watches CI" }, "familiar");
-  for (const bit of ["You are scout", "watches CI", "familiar sleep", "familiar alarm scout", "familiar tell <name>"]) assert.ok(p.includes(bit), bit);
+test("the identity prompt names the hire and how to sleep, alarm and talk", () => {
+  const p = R.identityPrompt({ name: "scout", about: "watches CI" }, "hire");
+  for (const bit of ["You are scout", "watches CI", "hire sleep", "hire alarm scout", "hire tell <name>"]) assert.ok(p.includes(bit), bit);
 });
 
 test("terminal states from hc rows and from hc get", () => {
@@ -65,7 +65,7 @@ test("due alarms split from the later ones; the next one is the earliest", () =>
 test("the card lists alarms first, then 'someone writes to it', then the webhook", () => {
   const v = R.cardView({ name: "scout", state: "asleep", why: "CI", note: "n", sleptAt: "2026-12-03T21:00:00", alarms: [{ at: "2026-12-04T09:00:00", text: "check deploy" }] }, { webhook: "http://127.0.0.1:7717", waiting: 2 }, now);
   assert.equal(v.wakes[0], "⏰ tomorrow 9:00 · check deploy");
-  assert.match(v.wakes[1], /familiar tell scout/);
+  assert.match(v.wakes[1], /hire tell scout/);
   assert.equal(v.wakes[2], "a webhook: POST http://127.0.0.1:7717/tell/scout");
   assert.equal(v.since, "today 21:00");
   assert.equal(v.waiting, 2);

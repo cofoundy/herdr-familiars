@@ -36,7 +36,7 @@ export function oneLine(text, max = MAX_LINE) {
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 }
 
-/** What a message looks like when it reaches a familiar. */
+/** What a message looks like when it reaches a hire. */
 export function letter(msg) {
   const from = msg.from || "someone";
   const icon = msg.kind === "alarm" ? "⏰" : msg.kind === "webhook" ? "🪝" : "📨";
@@ -44,7 +44,7 @@ export function letter(msg) {
   return `${icon} ${from}: ${oneLine(msg.text)}${full}`;
 }
 
-/** The first prompt of a familiar that wakes up: who woke it, what waits for it, why it slept. */
+/** The first prompt of a hire that wakes up: who woke it, what waits for it, why it slept. */
 export function wakePrompt(f, msgs = []) {
   const parts = [];
   if (msgs.length) parts.push(msgs.map(letter).join("\n"));
@@ -54,19 +54,19 @@ export function wakePrompt(f, msgs = []) {
   return oneLine(parts.join(" "));
 }
 
-/** Appended to Claude's system prompt every time a familiar starts or wakes. */
-export function identityPrompt(f, cli = "familiar") {
+/** Appended to Claude's system prompt every time a hire starts or wakes. */
+export function identityPrompt(f, cli = "hire") {
   return [
-    `You are ${f.name}, a familiar: a long-lived Claude Code agent with a name, living in its own Herdr space.`,
+    `You are ${f.name}, a hire: a long-lived Claude Code agent with a name, living in its own Herdr space.`,
     f.about ? `What you do: ${oneLine(f.about, 600)}` : "",
     `People and other agents reach you by name (\`${cli} tell ${f.name} "..."\`); their messages arrive as a line starting with 📨, ⏰ (an alarm) or 🪝 (a webhook).`,
     `When you are done and only waiting for something, put yourself to sleep: \`${cli} sleep --why "<what you wait for>" --note "<where you left off>"\` (add \`--until <time>\` to be woken at a time). Asleep you hold no memory and spend no tokens; you wake up right here, with this whole conversation, when someone writes to you or your alarm rings.`,
     `Reply in the language of the message that woke you.`,
-    `To set an alarm without sleeping: \`${cli} alarm ${f.name} --at <time> "<what to do>"\`. To talk to another familiar: \`${cli} tell <name> "..."\`. To see them all: \`${cli} ls\`.`,
+    `To set an alarm without sleeping: \`${cli} alarm ${f.name} --at <time> "<what to do>"\`. To talk to another hire: \`${cli} tell <name> "..."\`. To see them all: \`${cli} ls\`.`,
   ].filter(Boolean).join(" ");
 }
 
-/** The next alarm of a familiar, or null. */
+/** The next alarm of a hire, or null. */
 export function nextAlarm(f) {
   const xs = (f.alarms ?? []).filter((a) => a.at).sort((a, b) => a.at.localeCompare(b.at));
   return xs[0] ?? null;
@@ -103,9 +103,9 @@ export function shortTime(iso, now = new Date()) {
   return `${MONTHS[d.getMonth()]} ${d.getDate()} ${hm}`;
 }
 
-/** What the card of a sleeping familiar shows. */
+/** What the card of a sleeping hire shows. */
 export function cardView(f, extra = {}, now = new Date()) {
-  const wakes = [`someone writes to it: familiar tell ${f.name} "…"`];
+  const wakes = [`someone writes to it: hire tell ${f.name} "…"`];
   for (const a of [...(f.alarms ?? [])].sort((a, b) => a.at.localeCompare(b.at))) {
     wakes.unshift(`⏰ ${shortTime(a.at, now) ?? a.at}${a.text ? ` · ${oneLine(a.text, 80)}` : ""}`);
   }
@@ -156,7 +156,7 @@ export function faceSvg(name, mood = "awake", color = colorOf(name)) {
     + `<g${dim}>${cube}${eye(36.3)}${eye(63.7)}</g></svg>`;
 }
 
-/** The spacebar live.json entry for a familiar's space, or null to leave it as it is. */
+/** The spacebar live.json entry for a hire's space, or null to leave it as it is. */
 export function liveEntry(f, faces) {
   if (f.state === "asleep") return { icon: faces.asleep, shape: "silhouette", label: "asleep", tone: "quiet", tooltip: oneLine(f.why || "asleep", 240) };
   if (f.state === "falling") return { icon: faces.asleep, shape: "silhouette", label: "falling asleep", tone: "quiet" };

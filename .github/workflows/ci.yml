@@ -11,4 +11,4 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: "${{ matrix.node }}" }
       - run: npm test
-      - run: node cli/familiar.mjs --help
+      - run: node cli/hire.mjs --help

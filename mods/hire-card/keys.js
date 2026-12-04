@@ -1,4 +1,4 @@
-// Pure: what a key press on the card does. Enter or any typed character wakes the familiar (waking = talking to
+// Pure: what a key press on the card does. Enter or any typed character wakes the hire (waking = talking to
 // it); h shows its last screen; arrows, cmd-… and the rest do nothing. Tested in tests/card.test.mjs.
 export function keyAction(e) {
   const k = e?.keystroke ?? "";
