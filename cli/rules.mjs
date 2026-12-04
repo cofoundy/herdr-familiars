@@ -103,10 +103,49 @@ export function shortTime(iso, now = new Date()) {
   return `${MONTHS[d.getMonth()]} ${d.getDate()} ${hm}`;
 }
 
+/** Its alarms, soonest first; two set for the same minute show once (a hire sometimes sets one twice). */
+export function alarmsOf(f) {
+  const seen = new Set();
+  return [...(f.alarms ?? [])].sort((a, b) => a.at.slice(0, 16).localeCompare(b.at.slice(0, 16)) || (b.text ?? "").length - (a.text ?? "").length)
+    .filter((a) => { const k = a.at.slice(0, 16); if (seen.has(k)) return false; seen.add(k); return true; });
+}
+
+/** How long ago, in one short word: "now", "5m", "3h", "2d". */
+export function ago(iso, now = new Date()) {
+  const ms = now - new Date(iso);
+  if (!iso || isNaN(ms)) return "";
+  const m = Math.floor(ms / 60000);
+  if (m < 1) return "now";
+  if (m < 60) return `${m}m`;
+  if (m < 60 * 24) return `${Math.floor(m / 60)}h`;
+  return `${Math.floor(m / 1440)}d`;
+}
+
+/** One hire as the sidebar lists it. The mod lays the live agent status (working, needs you) over `state`. */
+export function rosterView(f, extra = {}, now = new Date()) {
+  const next = alarmsOf(f)[0];
+  const asleep = f.state === "asleep";
+  const word = { asleep: "Asleep", falling: "Falling asleep", waking: "Waking up", stopped: "Stopped", awake: "Awake" }[f.state] ?? f.state;
+  return {
+    name: f.name,
+    about: f.about || "",
+    state: f.state,
+    word,
+    color: colorOf(f.name),
+    face: extra.face ?? null,
+    next: next ? `${shortTime(next.at, now)}${next.text ? ` · ${oneLine(next.text, 70)}` : ""}` : null,
+    why: asleep ? f.why || "" : "",
+    ago: ago(asleep ? f.sleptAt : f.wokeAt ?? f.created, now),
+    space: f.space ?? null,
+    tab: f.tab ?? null,
+    waiting: extra.waiting ?? 0,
+  };
+}
+
 /** What the card of a sleeping hire shows. */
 export function cardView(f, extra = {}, now = new Date()) {
   const wakes = [`someone writes to it: hire tell ${f.name} "…"`];
-  for (const a of [...(f.alarms ?? [])].sort((a, b) => a.at.localeCompare(b.at))) {
+  for (const a of alarmsOf(f)) {
     wakes.unshift(`⏰ ${shortTime(a.at, now) ?? a.at}${a.text ? ` · ${oneLine(a.text, 80)}` : ""}`);
   }
   if (extra.webhook) wakes.push(`a webhook: POST ${extra.webhook}/tell/${f.name}`);
@@ -120,6 +159,10 @@ export function cardView(f, extra = {}, now = new Date()) {
     wakes,
     waiting: extra.waiting ?? 0,
     state: f.state,
+    color: colorOf(f.name),
+    scene: extra.scene ?? null,
+    alarms: alarmsOf(f).map((a) => ({ at: shortTime(a.at, now) ?? a.at, text: a.text ? oneLine(a.text, 90) : "" })),
+    webhook: extra.webhook ? `${extra.webhook}/tell/${f.name}` : null,
   };
 }
 
@@ -169,4 +212,36 @@ export function liveEntry(f, faces) {
   if (f.state === "falling") return { icon: faces.asleep, shape: "silhouette", label: "falling asleep", tone: "quiet" };
   if (f.state === "awake") return { icon: faces.awake, shape: "silhouette", motion: "breathe", tooltip: oneLine(f.about || f.name, 240) };
   return { icon: faces.awake, shape: "silhouette" };
+}
+
+// ── the sidebar's Hires list, as a layout block: right above the agents list, in the same column ──
+const isAgents = (n) => n?.type === "block" && (n.id === "agents" || n.content?.mod === "agents");
+const ROSTER_ID = "hires";
+
+/** Puts the Hires block in a layout tree, in place. False when it has no agents list or already has one. */
+export function addRoster(tree, mod) {
+  const has = (n) => n?.id === ROSTER_ID || (Array.isArray(n?.children) && n.children.some(has));
+  if (has(tree)) return false;
+  const walk = (n) => {
+    const kids = n?.children;
+    if (!Array.isArray(kids)) return false;
+    const i = kids.findIndex(isAgents);
+    if (i >= 0) { kids.splice(i, 0, { id: ROSTER_ID, type: "block", size: { weight: 1 }, min: 90, content: { mod } }); return true; }
+    return kids.some(walk);
+  };
+  return walk(tree);
+}
+
+/** Takes the Hires block out of a layout tree, in place. False when it had none. */
+export function removeRoster(tree) {
+  let done = false;
+  const walk = (n) => {
+    if (!Array.isArray(n?.children)) return;
+    const before = n.children.length;
+    n.children = n.children.filter((k) => k.id !== ROSTER_ID);
+    done ||= n.children.length !== before;
+    n.children.forEach(walk);
+  };
+  walk(tree);
+  return done;
 }

@@ -7,10 +7,12 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import * as store from "./store.mjs";
 import * as R from "./rules.mjs";
+import { scene } from "./scene.mjs";
 import * as H from "./herdr.mjs";
 
 export const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "hire.mjs");
 export const CARD_MOD = "hire-card";
+export const ROSTER_MOD = "hire-roster";
 const SHIM = path.join(os.homedir(), ".local", "bin", "hire");
 
 export class Oops extends Error {}
@@ -42,6 +44,43 @@ export function faces(name) {
     out[`${mood}Rel`] = path.relative(store.appHome(), file);
   }
   return out;
+}
+
+/** The room it sleeps in, for its card: drawn once per style, like its faces. */
+export function scenes(name) {
+  const sc = scene(name);
+  const file = path.join(store.appHome(), "data", "hires", "scenes", `${name}.svg`);
+  let had = null;
+  try { had = fs.readFileSync(file, "utf8"); } catch { /* not drawn yet */ }
+  if (had !== sc.svg) store.writeAtomic(file, sc.svg);
+  return { rel: path.relative(store.appHome(), file), ratio: sc.ratio, head: sc.head };
+}
+
+// ── the sidebar: a "Hires" list above Herdr's agents list, in each of the person's own layouts ──
+export function sidebar(on) {
+  const app = store.appHome();
+  const dir = path.join(app, "layouts");
+  let shipped = new Set();
+  try {
+    shipped = new Set(Object.keys(JSON.parse(fs.readFileSync(path.join(app, "installed.json"), "utf8")))
+      .filter((k) => k.startsWith("layout:")).map((k) => k.slice(7)));
+  } catch { /* an older Herdr: every layout file counts as the person's */ }
+  const changed = [], theirs = [];
+  let files = [];
+  try { files = fs.readdirSync(dir).filter((f) => f.endsWith(".json")); } catch { /* no layouts yet */ }
+  for (const file of files) {
+    const name = file.slice(0, -5);
+    let tree;
+    try { tree = JSON.parse(fs.readFileSync(path.join(dir, file), "utf8")); } catch { continue; }
+    if (!(on ? R.addRoster(tree, ROSTER_MOD) : R.removeRoster(tree))) continue;
+    if (shipped.has(name)) { theirs.push(name); continue; }
+    store.writeAtomic(path.join(dir, file), JSON.stringify(tree, null, 2) + "\n");
+    changed.push(name);
+  }
+  store.update((d) => { d.sidebar = on ? (changed.length ? "on" : "none") : "off"; });
+  if (changed.length) return { ok: true, message: `sidebar → ${on ? "a Hires list in" : "no Hires list in"} ${changed.join(", ")}${on ? " (undo: hire sidebar off)" : ""}` };
+  if (on && theirs.length) return { ok: false, message: `sidebar → ${theirs.join(", ")} ${theirs.length > 1 ? "are" : "is"} Herdr's own and takes no new blocks. Make it yours with \`herdr-app do layout.clone --name ${theirs[0]}\`, then run \`hire sidebar\`.` };
+  return { ok: !on, message: on ? "sidebar → no layout with an agents list to put it next to" : "sidebar → no Hires list to take away" };
 }
 
 /** Faces in herdr-spacebar's sidebar, when it is installed. Entries we wrote and no longer need go away. */
@@ -397,10 +436,13 @@ export function setup(sys, { quiet = false } = {}) {
   // before 0.2 this was herdr-familiars: its card and faces go (the command stays as an alias); the store moves in store.homeDir()
   for (const old of [path.join(app, "mods", "familiar-card"), path.join(app, "data", "familiars"), path.join(app, "data", "familiar-card")])
     fs.rmSync(old, { recursive: true, force: true });
-  const src = path.join(path.dirname(CLI), "..", "mods", CARD_MOD);
+  for (const mod of [CARD_MOD, ROSTER_MOD]) {
+    const src = path.join(path.dirname(CLI), "..", "mods", mod);
+    const to = path.join(app, "mods", mod);
+    fs.mkdirSync(to, { recursive: true });
+    for (const file of fs.readdirSync(src)) fs.copyFileSync(path.join(src, file), path.join(to, file));
+  }
   const dst = path.join(app, "mods", CARD_MOD);
-  fs.mkdirSync(dst, { recursive: true });
-  for (const file of fs.readdirSync(src)) fs.copyFileSync(path.join(src, file), path.join(dst, file));
   store.writeAtomic(path.join(app, "data", "hires", "cli.json"), JSON.stringify({ node: nodePath(), cli: CLI, home: store.paths().home, version: version() }, null, 2));
   fs.mkdirSync(path.dirname(SHIM), { recursive: true });
   store.writeAtomic(SHIM, `#!/bin/sh\nexec "${nodePath()}" "${CLI}" "$@"\n`);
@@ -410,12 +452,18 @@ export function setup(sys, { quiet = false } = {}) {
   store.writeAtomic(alias, `#!/bin/sh\nexec "${nodePath()}" "${CLI}" "$@"\n`);
   fs.chmodSync(alias, 0o755);
   const check = sys.exec("herdr-app", ["check", dst], { timeout: 60_000 });
+  const check2 = sys.exec("herdr-app", ["check", path.join(app, "mods", ROSTER_MOD)], { timeout: 60_000 });
+  const verdict = (c) => (c.code === 0 ? "check passed" : `check FAILED: ${(c.stderr || c.stdout).trim()}`);
+  // the first setup puts the Hires list in the sidebar once; `hire sidebar off` takes it away for good
+  const side = store.load().sidebar ? null : sidebar(true).message;
   const lines = [
-    `card mod → ${dst} (${check.code === 0 ? "check passed" : `check FAILED: ${(check.stderr || check.stdout).trim()}`})`,
+    `card mod → ${dst} (${verdict(check)})`,
+    `sidebar mod → ${path.join(app, "mods", ROSTER_MOD)} (${verdict(check2)})`,
+    ...(side ? [side] : []),
     `command  → ${SHIM}${cliRef() === "hire" ? "" : " (not on your PATH: add ~/.local/bin, or call it with node)"}`,
   ];
   if (!quiet) for (const l of lines) console.log(l);
-  return check.code === 0;
+  return check.code === 0 && check2.code === 0;
 }
 
 /** The node to record for the card and the shim: the one on PATH (survives upgrades), else this one. */

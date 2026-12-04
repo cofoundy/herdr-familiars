@@ -97,3 +97,27 @@ test("eyes stay visible: dark on light faces, ivory on the rest; no alert colors
   for (const name of ["a", "scout", "medic", "weekly", "deploy", "reviewer", "ci", "oncall", "pager", "x9"])
     assert.ok(!["#FB923C", "#FDA4AF", "#F96A53", "#F59E0B"].includes(R.colorOf(name)));
 });
+
+test("the sidebar lists a hire with its next alarm once, and how long it has slept", () => {
+  const now = new Date("2026-12-04T15:00:00");
+  const f = { name: "weekly", about: "Writes the Friday report", state: "asleep", sleptAt: "2026-12-04T13:00:00", tab: "tb1", space: "sp1",
+    alarms: [{ at: "2026-12-11T17:00:00.000", text: "short" }, { at: "2026-12-11T17:00:30.000", text: "the longer one wins" }] };
+  assert.equal(R.alarmsOf(f).length, 1);
+  assert.equal(R.alarmsOf(f)[0].text, "the longer one wins");
+  const v = R.rosterView(f, {}, now);
+  assert.equal(v.word, "Asleep");
+  assert.equal(v.ago, "2h");
+  assert.match(v.next, /^Dec 11 17:00 · the longer one wins$/);
+  assert.equal(v.color, R.colorOf("weekly"));
+});
+
+test("the Hires block goes right above the agents list once, and comes out again", () => {
+  const tree = { id: "root", type: "row", children: [{ id: "sidebar", type: "column", children: [
+    { id: "spaces", type: "block", content: { mod: "spacebar" } }, { id: "agents", type: "block", content: { mod: "agents" } }] }] };
+  assert.equal(R.addRoster(tree, "hire-roster"), true);
+  assert.deepEqual(tree.children[0].children.map((k) => k.id), ["spaces", "hires", "agents"]);
+  assert.equal(R.addRoster(tree, "hire-roster"), false);
+  assert.equal(R.removeRoster(tree), true);
+  assert.deepEqual(tree.children[0].children.map((k) => k.id), ["spaces", "agents"]);
+  assert.equal(R.addRoster({ id: "root", type: "column", children: [{ id: "main", type: "block" }] }, "hire-roster"), false);
+});

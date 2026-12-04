@@ -176,8 +176,18 @@ async function main(argv) {
       const f = store.load().hires[pos[0]];
       if (!f) { console.log(JSON.stringify({ missing: true, name: pos[0] })); return 0; }
       A.ensureDaemon();
-      console.log(JSON.stringify(R.cardView(f, { face: A.faces(f.name).asleepRel, waiting: store.waiting(f.name).length, webhook: webhookUrl() })));
+      console.log(JSON.stringify(R.cardView(f, { face: A.faces(f.name).asleepRel, scene: A.scenes(f.name), waiting: store.waiting(f.name).length, webhook: webhookUrl() })));
       return 0;
+    }
+    case "roster": { // read by the sidebar mod
+      const db = store.load();
+      console.log(JSON.stringify({ hires: Object.values(db.hires).map((f) => R.rosterView(f, { face: A.faces(f.name), waiting: store.waiting(f.name).length })) }));
+      return 0;
+    }
+    case "sidebar": {
+      const r = A.sidebar(pos[0] !== "off");
+      console.log(r.message);
+      return r.ok ? 0 : 1;
     }
     case "screen": {
       const file = `${store.paths().screens}/${pos[0]}.txt`;
