@@ -71,10 +71,13 @@ test("the card lists alarms first, then 'someone writes to it', then the webhook
   assert.equal(v.waiting, 2);
 });
 
-test("faces are valid little SVGs, closed eyes when asleep", () => {
+test("faces are the isologo cube: pill eyes awake, a dimmed thin line asleep, no outlines", () => {
   const awake = R.faceSvg("scout"), asleep = R.faceSvg("scout", "asleep");
-  assert.match(awake, /^<svg [^>]*viewBox="0 0 64 64">.*<\/svg>$/);
-  assert.ok(asleep.includes(">z</text>") && !awake.includes(">z</text>"));
+  assert.match(awake, /^<svg [^>]*viewBox="-11 -14 122 122">.*<\/svg>$/);
+  assert.equal((awake.match(/<polygon/g) || []).length, 3, "three faces of a cube");
+  assert.match(awake, /height="17.6"/);
+  assert.ok(asleep.includes('opacity="0.7"') && asleep.includes('height="2.9"') && !awake.includes("opacity"));
+  for (const m of awake.matchAll(/fill="(#[0-9A-F]+)" stroke="(#[0-9A-F]+)"/gi)) assert.equal(m[1], m[2], "a stroke only rounds corners, same color as its fill");
   assert.equal(R.colorOf("scout"), R.colorOf("scout"));
 });
 

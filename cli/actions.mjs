@@ -34,7 +34,10 @@ export function faces(name) {
   const out = {};
   for (const mood of ["awake", "asleep"]) {
     const file = path.join(dir, `${name}-${mood}.svg`);
-    if (!fs.existsSync(file)) store.writeAtomic(file, R.faceSvg(name, mood));
+    const svg = R.faceSvg(name, mood);
+    let had = null;
+    try { had = fs.readFileSync(file, "utf8"); } catch { /* not drawn yet */ }
+    if (had !== svg) store.writeAtomic(file, svg); // a new face style replaces the old drawing
     out[mood] = file;
     out[`${mood}Rel`] = path.relative(store.appHome(), file);
   }

@@ -123,28 +123,37 @@ export function cardView(f, extra = {}, now = new Date()) {
   };
 }
 
+// ── faces: the cube of Cofoundy's isologo in flat isometric, the same family as Cofoundy's own agents ──
+// One light (top light, right base, left dark), no outlines, pill eyes that carry the state. Ported from
+// cofoundy-toolkit herdr-app/sesiones/caras.py (cube, eyes) and avatares.py (PALETA_PM: one fixed color per name).
+const PALETTE = ["#A78BFA", "#F472B6", "#22D3EE", "#FB923C", "#A3E635", "#FACC15", "#60A5FA", "#2DD4BF", "#E879F9",
+  "#FDA4AF", "#86EFAC", "#C4B5FD", "#F59E0B", "#F96A53", "#34D399", "#46A0D0"];
+const MIDNIGHT = "#020916", EYE = "#F4F5EE", EYE_DARK = "#0B1A2E";
+
 /** A stable color per name, for its face. */
 export function colorOf(name) {
-  const palette = ["#7C5CFF", "#FF7A59", "#2BB673", "#2D9CDB", "#F2C94C", "#EB5757", "#9B51E0", "#00B8A9"];
   let h = 0;
   for (const c of String(name)) h = (h * 31 + c.codePointAt(0)) >>> 0;
-  return palette[h % palette.length];
+  return PALETTE[h % PALETTE.length];
 }
 
-/** A round, bubbly face: open eyes (awake) or closed eyes and a small z (asleep). 64×64 SVG. */
+const hex = (c) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+const mix = (a, p, b) => "#" + hex(a).map((x, i) => Math.round(x * (1 - p) + hex(b)[i] * p).toString(16).padStart(2, "0")).join("").toUpperCase();
+const n = (x) => +x.toFixed(1);
+
+/** The cube with its eyes: pills (awake), a thin line (asleep). 64×64 SVG; asleep is dimmed, as in the sidebar. */
 export function faceSvg(name, mood = "awake", color = colorOf(name)) {
-  const eyes = mood === "asleep"
-    ? `<path d="M19 34 q5 4 10 0 M35 34 q5 4 10 0" stroke="#1d1d1f" stroke-width="3" fill="none" stroke-linecap="round"/>`
-    : `<circle cx="24" cy="32" r="4.2" fill="#1d1d1f"/><circle cx="40" cy="32" r="4.2" fill="#1d1d1f"/><circle cx="25.4" cy="30.6" r="1.4" fill="#fff"/><circle cx="41.4" cy="30.6" r="1.4" fill="#fff"/>`;
-  const mouth = mood === "asleep"
-    ? `<ellipse cx="32" cy="44" rx="3" ry="2" fill="#1d1d1f" opacity=".7"/>`
-    : `<path d="M27 42 q5 5 10 0" stroke="#1d1d1f" stroke-width="2.6" fill="none" stroke-linecap="round"/>`;
-  const z = mood === "asleep" ? `<text x="47" y="17" font-family="Helvetica,Arial,sans-serif" font-size="13" font-weight="700" fill="#1d1d1f" opacity=".75">z</text>` : "";
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">`
-    + `<circle cx="32" cy="34" r="25" fill="${color}"/>`
-    + `<ellipse cx="25" cy="22" rx="9" ry="5" fill="#fff" opacity=".28"/>`
-    + `<circle cx="17" cy="41" r="4" fill="#fff" opacity=".22"/><circle cx="47" cy="41" r="4" fill="#fff" opacity=".22"/>`
-    + eyes + mouth + z + `</svg>`;
+  const top = mix(color, 0.30, "#FFFFFF"), left = mix(color, 0.38, MIDNIGHT);
+  const J = ' stroke-linejoin="round" stroke-width="5"';
+  const poly = (pts, c) => `<polygon points="${pts.map(([x, y]) => `${x},${y}`).join(" ")}" fill="${c}" stroke="${c}"${J}/>`;
+  const cube = poly([[50, 10], [88, 32], [50, 54], [12, 32]], top) + poly([[12, 32], [50, 54], [50, 96], [12, 74]], left)
+    + poly([[50, 54], [88, 32], [88, 74], [50, 96]], color);
+  const col = hex(color).reduce((a, b) => a + b, 0) > 600 ? EYE_DARK : EYE;
+  const [w, h, dy] = mood === "asleep" ? [13, 2.9, 4.2] : [11.3, 17.6, 0];
+  const eye = (cx) => `<rect x="${n(cx - w / 2)}" y="${n(67 + dy - h / 2)}" width="${w}" height="${h}" rx="${n(Math.min(w, h) / 2)}" fill="${col}"/>`;
+  const dim = mood === "asleep" ? ' opacity="0.7"' : "";
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="-11 -14 122 122">`
+    + `<g${dim}>${cube}${eye(36.3)}${eye(63.7)}</g></svg>`;
 }
 
 /** The spacebar live.json entry for a familiar's space, or null to leave it as it is. */
