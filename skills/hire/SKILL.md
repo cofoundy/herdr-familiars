@@ -30,3 +30,12 @@ hire forget scout                                 # the conversation stays in Cl
 - A new folder shows Claude Code's "trust this folder?" question on the hire's first start: answer it in its tab.
 - Messages from another hire arrive signed with its name, so hires can hand work to each other:
   inside a hire, `hire tell <other> "…"` is all it takes.
+- A hire whose turn ends with a question or a `Your turn: …` line shows in Herdr's «Needs you» and its tab starts with
+  `❓ ` until you write to it; a message that can't reach a hire for 3 minutes notifies you (`hire attention` lists both).
+  A hire stopped at Claude's usage-limit screen is resumed after the reset (it picks «Stop and wait», never credits).
+- Config in `~/.local/state/herdr-hires/config.json`, one line each:
+  - `attend`: `"hires"` (default) or `"all"`: «Needs you» and the usage-limit resume also for every other Claude in Herdr (`hire attend all`).
+  - `limit_reply`: what is typed after a usage-limit reset (default `"continue"`).
+  - `machine_prefixes`: extra message prefixes that are not a person writing (so they don't clear «Needs you»).
+  - `notify_title`: the title of system notifications (default `"hire"`).
+  - `stuck_remind_min`: how often a stuck message notifies again, in minutes (default 120; 0 = once).

@@ -6,6 +6,7 @@ import crypto from "node:crypto";
 import * as store from "./store.mjs";
 import * as R from "./rules.mjs";
 import * as A from "./actions.mjs";
+import * as attention from "./attention.mjs";
 import { realSys } from "./herdr.mjs";
 
 const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asleep until there's work
@@ -21,6 +22,9 @@ const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asl
   hire adopt <name> [--about A]         this Claude Code session becomes a hire
   hire forget <name>                    remove it (its conversation stays in Claude Code)
   hire screen <name>                    its last screen before it fell asleep
+  hire attend [hires|all]               who gets "needs you" and the usage-limit resume: hires, or every Claude
+  hire attention [--json]               who needs you, what is stuck, which usage limits wait for their reset
+  hire notify <text…>                   a system notification (what the daemon uses for stuck messages)
   hire webhook on [--port N] [--host H] | off   let anything POST /tell/<name>
   hire setup                            install the card into Herdr and the hire command
   hire daemon status|stop               the small process that rings alarms and puts hires to sleep
@@ -81,9 +85,10 @@ async function daemonRun() {
     } catch { break; }
     const db = store.load();
     const n = Object.keys(db.hires).length;
-    empty = n ? 0 : empty + 1;
+    empty = n || attention.wanted() ? 0 : empty + 1;
     if (empty > 150 && !server) break; // nobody to look after for 5 minutes
     if (n) for (const l of A.tick(sys)) A.log(l);
+    for (const l of attention.tick(sys)) A.log(l);
     const busy = Object.values(db.hires).some((f) => f.state === "falling") || Object.keys(db.hires).some((k) => store.waiting(k).length);
     await new Promise((r) => setTimeout(r, busy ? 1000 : 2000));
   }
@@ -219,20 +224,44 @@ async function main(argv) {
       console.log(`webhook on: POST ${webhookUrl()}/tell/<name>\n\n  curl -X POST ${webhookUrl()}/tell/<name> -H "Authorization: Bearer ${c.webhook.token}" -d "the build is green"\n\nThe token is in ${store.paths().config}.`);
       return 0;
     }
+    case "attend": {
+      const c = store.config();
+      if (pos[0] === "all" || pos[0] === "hires") { c.attend = pos[0]; store.saveConfig(c); if (pos[0] === "all") A.ensureDaemon(); }
+      else if (pos[0]) throw new A.Oops("hire attend [hires|all]");
+      console.log(`attend → ${attention.settings().attend === "all" ? "every Claude in Herdr" : "hires only"}`);
+      return 0;
+    }
+    case "attention": {
+      const db = store.load(), att = db.attention ?? { needs: {}, limits: {} };
+      const stuck = Object.values(db.hires).filter((f) => f.stuck).map((f) => ({ name: f.name, ...f.stuck }));
+      const view = { attend: attention.settings().attend, needsYou: Object.entries(att.needs ?? {}).map(([terminal, x]) => ({ terminal, ...x })),
+        stuck, limits: Object.entries(att.limits ?? {}).map(([terminal, x]) => ({ terminal, ...x })) };
+      if (opt.json) { console.log(JSON.stringify(view, null, 2)); return 0; }
+      for (const x of view.needsYou) console.log(`❓ ${(x.name || x.tabName || x.terminal).padEnd(14)} ${x.question}`);
+      for (const x of view.stuck) console.log(`⚠️  ${x.name.padEnd(14)} ${x.n} message(s) not delivered: ${x.reason}`);
+      for (const x of view.limits) console.log(`⏳ ${x.terminal.padEnd(14)} usage limit, resets ${x.when}${x.done ? " (resumed)" : ""}`);
+      if (!view.needsYou.length && !view.stuck.length && !view.limits.length) console.log("Nobody is waiting on you.");
+      return 0;
+    }
+    case "notify": {
+      const text = pos.join(" ");
+      if (!text.trim()) throw new A.Oops("hire notify <text…>");
+      return attention.notify(sys, text, typeof opt.title === "string" ? opt.title : undefined) ? 0 : 1;
+    }
     case "setup":
       return A.setup(sys) ? 0 : 1;
     case "hook": { // Claude Code SessionStart: keep the card current and the daemon alive; never fails, prints nothing
       try {
         const inst = A.installedVersion();
         if (!inst || inst.version !== A.version() || inst.cli !== A.CLI) { A.setup(sys, { quiet: true }); A.paintLive(); } // a new version may draw new faces
-        if (Object.keys(store.load().hires).length) A.ensureDaemon();
+        if (Object.keys(store.load().hires).length || attention.wanted()) A.ensureDaemon();
       } catch (e) { A.log(`hook: ${e.message}`); }
       return 0;
     }
     case "daemon": {
       if (pos[0] === "run") { await daemonRun(); return 0; }
       if (pos[0] === "stop") { const p = A.stopDaemon(); console.log(p ? `stopped ${p}` : "not running"); return 0; }
-      if (pos[0] === "tick") { for (const l of A.tick(sys)) console.log(l); return 0; }
+      if (pos[0] === "tick") { for (const l of [...A.tick(sys), ...attention.tick(sys, new Date(), { force: true })]) console.log(l); return 0; }
       const p = A.daemonPid() ?? A.ensureDaemon();
       console.log(`daemon running (pid ${p}) · log ${store.paths().log}`);
       return 0;
