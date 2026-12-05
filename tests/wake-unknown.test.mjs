@@ -24,7 +24,7 @@ test("hire wake <unknown>: exit 1, «no hire named X», and nothing is created",
   assert.equal(store.load().hires.ghost, undefined);
 });
 
-test("A.wake names the hires there are, and a real one still wakes", () => {
+test("A.wake names the hires there are", () => {
   const h = fakeHerdr();
   A.create(h.sys, { name: "real", dir: root });
   assert.throws(() => A.wake(h.sys, "ghost"), /no hire named ghost \(there is real\)/);
