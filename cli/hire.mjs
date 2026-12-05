@@ -345,10 +345,11 @@ async function main(argv) {
       return 0;
     }
     case "event": {
-      const text = [...pos, ...rest].join(" ").trim();
+      let text = [...pos, ...rest].join(" ");
+      if (!text.trim() && !process.stdin.isTTY) text = fs.readFileSync(0, "utf8"); // a layer's text, as is
       const from = str(opt.from);
-      if (!from || !text) throw new A.Oops("hire event --from <who> [--urgent] [--id ID] -- <text…>");
-      const out = P.event({ from, text, urgent: Boolean(opt.urgent), id: str(opt.id) });
+      if (!from || !text.trim()) throw new A.Oops("hire event --from <who> [--urgent] [--id ID] [--env K=V] -- <text…>");
+      const out = P.event({ from, text, urgent: Boolean(opt.urgent), id: str(opt.id), env: envOf(opt.env), hold: str(opt["hold-if-focused"]) });
       if (out.listened === false) {
         if (opt.json) console.log(JSON.stringify(out));
         else console.error(out.elsewhere.length ? `hire: ${from} is listened on ${out.elsewhere.map((x) => `${x.host} (${x.hire})`).join(", ")}, not on this box` : `hire: nobody listens to ${from}`);

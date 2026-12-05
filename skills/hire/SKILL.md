@@ -113,6 +113,7 @@ hire adopt pm --session <id> --dir D --relevo --why "moved to the new box"   # m
 hire listen pm --from "wsp:51987…" --why "the quote" --until +7d --hours "L-V 09:00-20:00 America/Lima" --json
 hire event --from "wsp:51987…" --id <msg-id> --json -- "the client's text"   # → this box's listening hire; exit 4 = another box's, 1 = nobody
 hire event --from "wsp:51987…" --urgent -- "…"   # out of hours too (and what was held goes with it)
+hire event --from "wsp:51987…" --id <msg-id> --env K=V --json < text.txt   # a layer: the text on stdin, as is; --env and --hold-if-focused like tell
 hire drop pm --from "wsp:51987…"                 # or --id <listen id>
 hire ls --listens [--by-from] --json            # every box's, from the shared file
 hire hold pm --until 17:30 --then "The meeting ended: write the summary"   # no sleep before 17:30; prep/join = hire alarm

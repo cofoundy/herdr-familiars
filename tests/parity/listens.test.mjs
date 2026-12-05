@@ -134,6 +134,22 @@ test("event goes to this box's listen (it wakes an asleep hire); another box's: 
   A.forget(h.sys, "pm");
 });
 
+test("event from a layer: the text on stdin as is (it may start with a dash) and its --env go with the message", () => {
+  reset();
+  const h = herdrPlus();
+  A.create(h.sys, { name: "pm", dir: root });
+  putToSleep(A, store, h, "pm");
+  LS.listen("pm", { from: "wsp:51987" });
+  const r = spawnSync(process.execPath, [CLI, "event", "--from", "wsp:51987", "--id", "m-9", "--env", "COFOUNDY_DESPERTADA=1", "--json"],
+    { encoding: "utf8", env: process.env, input: "--no soy un flag\nsegunda línea" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).hire, "pm");
+  const [m] = store.waiting("pm");
+  assert.equal(m.text, "--no soy un flag\nsegunda línea");
+  assert.deepEqual(m.env, { COFOUNDY_DESPERTADA: "1" });
+  A.forget(h.sys, "pm");
+});
+
 test("the daemon prunes this box's listens past their end, unless their hire is awake; an ended one no longer listens", () => {
   reset();
   const h = herdrPlus();
