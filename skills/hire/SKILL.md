@@ -79,8 +79,9 @@ hire release client-acme --json               # let go without touching its term
 - An agent that runs in another harness (a chat bridge, a service) shows as its hire with `hire attach <name> --external
   --dir D [--claude-config C] [--status CMD] [--start CMD] [--stop CMD] [--tell CMD] [--where TEXT]`: its own space and
   card, its face, `external` in `ls --json`. Herdr never opens it in a terminal: `wake` runs `--start`, `hire stop` runs
-  `--stop`, `tell` and alarms run `--tell` (every command gets `HIRE_NAME_OF`, `HIRE_DIR`, `HIRE_SESSION`; `--tell` also
-  `HIRE_TEXT`, `HIRE_FROM`, `HIRE_KIND`), "runs" is `--status` exiting 0,
+  `--stop`, `tell` and alarms run `--tell` (every command gets `HIRE_NAME_OF`, `HIRE_DIR`, `HIRE_SESSION`; `--tell` runs once
+  per message, in order, with its `HIRE_ID` (the `--id` given), `HIRE_FROM`, `HIRE_KIND`, `HIRE_TEXT`; exit ≠ 0 keeps it
+  and the ones behind it waiting, and after 3 min it shows as stuck with what the command said), "runs" is `--status` exiting 0,
   and its session is the newest transcript of D in C. A Herdr terminal that resumes that session is reported as a twin.
 - A wake opens `claude --resume` with no message in its argv; the messages go in once that Claude is ready, so a
   `--resume` that dies loses nothing. If a terminal already runs the session, the message goes there, never a second one.

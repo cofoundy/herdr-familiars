@@ -165,7 +165,10 @@ export function step(sys, name, now = new Date()) {
   return out;
 }
 
-/** Hand it the waiting messages through its tell command (started first if it doesn't run and can be started). */
+/** Hand it the waiting messages through its tell command (started first if it doesn't run and can be started), one
+ * call per message, in order, with that message's HIRE_ID, HIRE_FROM, HIRE_KIND and HIRE_TEXT: a layer can check each
+ * one on its own (the harness took this event) and a batch from two senders is never signed by the first. The first
+ * one refused stops the round: the rest wait behind it, so the order holds. */
 export function reach(sys, name, now = new Date()) {
   const f = store.load().hires[name];
   const msgs = store.waiting(name);
@@ -178,10 +181,16 @@ export function reach(sys, name, now = new Date()) {
     if (s.code !== 0) { lastError(name, `start failed: ${said(s)}`); return { name, did: "queued", state: "not-running" }; }
     started = true;
   }
-  const text = msgs.map((m) => (f.plain ? m.text : R.letter(m))).join("\n");
-  const r = run(sys, f, x.tell, { HIRE_TEXT: text, HIRE_FROM: msgs[0].from ?? "", HIRE_KIND: msgs[0].kind ?? "message" });
-  if (r.code !== 0) { lastError(name, `tell failed: ${said(r)}`); return { name, did: "queued", state: "retry" }; }
-  store.done(msgs);
+  let sent = 0;
+  for (const m of msgs) {
+    const r = run(sys, f, x.tell, { HIRE_ID: m.id ?? "", HIRE_FROM: m.from ?? "", HIRE_KIND: m.kind ?? "message", HIRE_TEXT: f.plain ? m.text : R.letter(m) });
+    if (r.code !== 0) {
+      lastError(name, `tell failed: ${said(r)}`);
+      return sent ? { name, did: "delivered", outside: true, partial: true } : { name, did: "queued", state: "retry" };
+    }
+    store.done([m]);
+    sent++;
+  }
   lastError(name, null);
   return { name, did: started ? "woke" : "delivered", outside: true };
 }
