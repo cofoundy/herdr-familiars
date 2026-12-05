@@ -188,7 +188,7 @@ async function main(argv) {
     case "tell": case "send": {
       const [name, ...words] = pos;
       if (!name) throw new A.Oops("hire tell <name> <message…>");
-      let text = words.join(" ");
+      let text = [...words, ...rest].join(" "); // after `--` the message is taken as is (it may start with a dash)
       if (!text && !process.stdin.isTTY) text = fs.readFileSync(0, "utf8");
       const env = envOf(opt.env);
       if (opt.json) { // a layer's tell: saved under the lock and back at once; the daemon delivers it
