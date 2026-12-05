@@ -6,6 +6,7 @@ import crypto from "node:crypto";
 import * as store from "./store.mjs";
 import * as R from "./rules.mjs";
 import * as A from "./actions.mjs";
+import * as Sleep from "./sleep.mjs";
 import { realSys } from "./herdr.mjs";
 import * as S from "./service.mjs";
 import { repair } from "./repair.mjs";
@@ -23,6 +24,8 @@ const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asl
   hire adopt <name> [--about A]         this Claude Code session becomes a hire
   hire forget <name>                    remove it (its conversation stays in Claude Code)
   hire screen <name>                    its last screen before it fell asleep
+  hire history <name> [--turns N] [--full] [--json]
+                                        its last turns, read from its Claude Code conversation
   hire webhook on [--port N] [--host H] | off   let anything POST /tell/<name>
   hire setup                            install the card into Herdr and the hire command
   hire daemon status|stop [--json]      the small process that rings alarms and puts hires to sleep
@@ -189,7 +192,7 @@ async function main(argv) {
       const f = store.load().hires[pos[0]];
       if (!f) { console.log(JSON.stringify({ missing: true, name: pos[0] })); return 0; }
       A.ensureDaemon();
-      console.log(JSON.stringify(R.cardView(f, { face: A.faces(f.name).asleepRel, scene: A.scenes(f.name, f.about), waiting: store.waiting(f.name).length, webhook: webhookUrl() })));
+      console.log(JSON.stringify(Sleep.withCardLines(R.cardView(f, { face: A.faces(f.name).asleepRel, scene: A.scenes(f.name, f.about), waiting: store.waiting(f.name).length, webhook: webhookUrl() }), f.name)));
       return 0;
     }
     case "roster": { // read by the sidebar mod
@@ -208,6 +211,7 @@ async function main(argv) {
       process.stdout.write(fs.readFileSync(file, "utf8"));
       return 0;
     }
+    case "history": return Sleep.historyCmd(pos, opt);
     case "adopt": {
       if (!pos[0]) throw new A.Oops("hire adopt <name> [--about \"...\"]");
       const f = A.adopt(sys, { name: pos[0], about: typeof opt.about === "string" ? opt.about : "" });

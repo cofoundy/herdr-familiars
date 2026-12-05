@@ -9,6 +9,7 @@ import * as store from "./store.mjs";
 import * as R from "./rules.mjs";
 import { scene } from "./scene.mjs";
 import * as H from "./herdr.mjs";
+import * as S from "./sleep.mjs";
 
 export const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "hire.mjs");
 export const CARD_MOD = "hire-card";
@@ -276,6 +277,8 @@ export function sleepRequest(sys, { why, note, until }) {
   const f = me(db);
   if (!f) throw new Oops("hire: this session isn't a hire. Make it one first: hire adopt <name> --about \"...\"");
   const t = process.env.HC_TERMINAL_ID || f.terminal;
+  const gate = S.runBeforeSleep(sys, f);
+  if (!gate.ok) { store.update((d) => { d.hires[f.name].lastError = `before_sleep said no: ${gate.out}`; }); throw new Oops(`hire: not asleep yet, before_sleep said no: ${gate.out}`); }
   const ls = H.hcLs(sys);
   const a = until ? alarm(f.name, until, why || "wake up") : null;
   store.update((d) => Object.assign(d.hires[f.name], {
@@ -421,7 +424,9 @@ export function tick(sys, now = new Date()) {
           out.push(`${name}: someone wrote to it, no nap`);
         } else if (st === "idle") {
           const seen = (f.idleSeen ?? 0) + 1;
-          if (seen >= 2) { doSleep(sys, name); out.push(`${name}: asleep`); }
+          const kids = seen >= 2 ? S.holdForKids(name, f, ls) : null; // its own agents still working: not yet
+          if (kids !== null) { if (kids) out.push(kids); }
+          else if (seen >= 2) { doSleep(sys, name); out.push(`${name}: asleep`); }
           else store.update((d) => { d.hires[name].idleSeen = seen; });
         } else if (st === "gone" || st === "shell") {
           doSleep(sys, name); out.push(`${name}: asleep (its Claude had ended)`);
@@ -430,6 +435,8 @@ export function tick(sys, now = new Date()) {
         store.update((d) => { d.hires[name].state = "stopped"; });
         out.push(`${name}: its Claude ended (stopped)`);
       }
+      const z = S.idleStep(sys, name, { entry, ls, now, doSleep });
+      if (z) out.push(z);
       if (store.waiting(name).length) {
         const r = reach(sys, name);
         if (r.did !== "queued" && r.did !== "nothing") out.push(`${name}: ${r.did}`);
