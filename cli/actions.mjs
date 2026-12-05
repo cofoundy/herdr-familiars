@@ -16,6 +16,13 @@ import * as W from "./wake.mjs";
 import * as D from "./deliver.mjs";
 import * as AL from "./alarms.mjs";
 import * as SG from "./sign.mjs";
+import * as FX from "./faces.mjs";
+import * as ID from "./identity.mjs";
+import * as LS from "./listens.mjs";
+import * as WT from "./waits.mjs";
+import * as P from "./plug.mjs";
+
+const HELD = "held awake until its hold ends (hire hold); it sleeps then";
 
 export const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "hire.mjs");
 export const CARD_MOD = "hire-card";
@@ -102,24 +109,10 @@ export function sidebar(on) {
   return { ok: !on, message: on ? "sidebar → no layout with an agents list to put it next to" : "sidebar → no Hires list to take away" };
 }
 
-/** Faces in herdr-spacebar's sidebar, when it is installed. Entries we wrote and no longer need go away. */
-export function paintLive(db = store.load()) {
-  const app = store.appHome();
-  if (!fs.existsSync(path.join(app, "mods", "spacebar"))) return false;
-  const file = path.join(app, "data", "spacebar", "live.json");
-  let live = {};
-  try { live = JSON.parse(fs.readFileSync(file, "utf8")); } catch { live = {}; }
-  const mine = new Set(db.liveKeys ?? []);
-  for (const k of mine) delete live[k];
-  const keys = [];
-  for (const f of Object.values(db.hires)) {
-    if (!f.space) continue;
-    live[f.space] = R.liveEntry(f, faces(f.name));
-    keys.push(f.space);
-  }
-  store.writeAtomic(file, JSON.stringify(live, null, 2));
-  if (JSON.stringify(keys) !== JSON.stringify(db.liveKeys ?? [])) store.update((d) => { d.liveKeys = keys; });
-  return true;
+/** Faces in herdr-spacebar's sidebar, when it is installed (faces.mjs): each hire's space in its state now. `ls` is
+ * this pass's `hc ls` (the daemon gives it; without it an awake hire keeps the state it showed last). */
+export function paintLive(db = store.load(), { ls, sys } = {}) {
+  return FX.paint(db, { ls, sys, cubes: faces, log });
 }
 
 // ── the daemon: one per machine, started on demand ──
@@ -208,21 +201,18 @@ export function create(sys, { name, dir, about, flags = [] }) {
 }
 
 /** This Claude Code session becomes a hire (it gets its identity the next time it wakes). */
-export function adopt(sys, { name, about }) {
+export function adopt(sys, { name, about, relevo = false, why }) {
   if (!R.validName(name)) throw new Oops("hire: a name is lowercase letters, digits and dashes, starting with a letter");
   const session = process.env.CLAUDE_CODE_SESSION_ID, t = process.env.HC_TERMINAL_ID;
   if (!session || !t) throw new Oops("hire: adopt runs inside Claude Code in a Herdr terminal (no CLAUDE_CODE_SESSION_ID or HC_TERMINAL_ID here)");
   const place = H.placeOf(sys, t) ?? {};
-  const f = store.update((db) => {
-    if (db.hires[name]) throw new Oops(`hire: ${name} already exists`);
-    const taken = Object.values(db.hires).find((x) => x.session === session);
-    if (taken) throw new Oops(`hire: this session is already ${taken.name}`);
-    return (db.hires[name] = { name, dir: process.cwd(), about: about || "", flags: [], session, state: "awake", created: new Date().toISOString(), alarms: [], terminal: t, space: place.space, tab: place.tab });
-  });
+  const d = ID.decide(sys, store.load(), { name, session, terminal: t, relevo, why }); // one name, one session (identity.mjs)
+  const { f, was } = store.update((db) => ID.apply(db, d, { name, dir: process.cwd(), about: about || "", flags: [], session, state: "awake", created: new Date().toISOString(), alarms: [], terminal: t, space: place.space, tab: place.tab, spaceName: place.spaceName }));
+  ID.after(sys, d, f, was, { why });
   faces(name);
   paintLive();
   ensureDaemon();
-  return f;
+  return { ...f, bind: d };
 }
 
 // ── messages ──
@@ -231,7 +221,7 @@ export function tell(sys, name, text, { from, kind = "message" } = {}) {
   const db = store.load();
   const to = need(db, name);
   if (to.external && !to.external.tell) throw new Oops(`hire: ${name} runs outside Herdr${to.external.where ? ` (${to.external.where})` : ""} and has no tell command: reach it there, or attach it again with --tell "<command>"`);
-  const sender = from || me(db)?.name || process.env.USER || "someone";
+  const sender = from || me(db)?.name || store.config().you || process.env.USER || "someone";
   store.post(name, { from: sender, kind, text });
   const r = reach(sys, name);
   ensureDaemon();
@@ -363,6 +353,12 @@ export function tick(sys, now = new Date()) {
   const ls = H.hcLs(sys);
   if (!ls) return ["hc didn't answer"];
   const out = [];
+  try { out.push(...LS.prune(now)); } catch (e) { out.push(`listens: ${e.message}`); } // this box's, past their end
+  for (const { name, then } of WT.endHolds(now)) { // a meeting's hold ended: sleep comes back; its `then`, once
+    out.push(`${name}: its hold ended`);
+    if (then) try { P.tellQueued(name, then, { from: "hold" }); } catch (e) { out.push(`${name}: ${e.message}`); }
+  }
+  try { out.push(...WT.waitStep(sys, ls, (name, text, from) => P.tellQueued(name, text, { from }), now)); } catch (e) { out.push(`waits: ${e.message}`); }
   const db = store.load();
   for (const f0 of Object.values(db.hires)) {
     const name = f0.name;
@@ -388,7 +384,8 @@ export function tick(sys, now = new Date()) {
           const seen = (f.idleSeen ?? 0) + 1;
           const need = f.sleepNow ? 1 : 2; // sleep --now: at the first idle
           const kids = seen >= need ? S.holdForKids(name, f, ls) : null; // its own agents still working: not yet
-          if (kids !== null) { if (kids) out.push(kids); }
+          if (seen >= need && WT.held(f, now)) { if (f.lastError !== HELD) { store.update((d) => { d.hires[name].lastError = HELD; }); out.push(`${name}: ${HELD}`); } }
+          else if (kids !== null) { if (kids) out.push(kids); }
           else if (seen >= need) { doSleep(sys, name); out.push(`${name}: asleep`); }
           else store.update((d) => { d.hires[name].idleSeen = seen; });
         } else if (st === "gone" || st === "shell") {
@@ -400,7 +397,7 @@ export function tick(sys, now = new Date()) {
       }
       const z = S.idleStep(sys, name, { entry, ls, now, doSleep });
       if (z) out.push(z);
-      if (store.waiting(name).length) {
+      if (store.waiting(name, { now }).length) {
         const r = reach(sys, name, now);
         if (r.did !== "queued" && r.did !== "nothing") out.push(`${name}: ${r.did}`);
       }
@@ -408,6 +405,7 @@ export function tick(sys, now = new Date()) {
       out.push(`${name}: ${e.message}`);
     }
   }
+  try { paintLive(store.load(), { ls, sys }); } catch (e) { out.push(`faces: ${e.message}`); } // working, needs you… as they change
   return out;
 }
 
@@ -467,4 +465,11 @@ export function installedVersion() {
   try {
     return JSON.parse(fs.readFileSync(path.join(store.appHome(), "data", "hires", "cli.json"), "utf8"));
   } catch { return null; }
+}
+
+/** Is what setup puts in place still there? A reinstall or a cleanup can remove the mods or the command
+ * while cli.json still names this version. */
+export function setupIntact() {
+  const app = store.appHome();
+  return [CARD_MOD, ROSTER_MOD].every((m) => fs.existsSync(path.join(app, "mods", m, "main.js"))) && fs.existsSync(SHIM);
 }

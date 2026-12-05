@@ -79,7 +79,7 @@ function harness(name) {
   return {
     dir, config, flag, inbox,
     status: `test -f '${flag}'`, start: `touch '${flag}'`, stop: `rm -f '${flag}'`,
-    tell: `printf '%s|%s\\n' "$HIRE_KIND" "$HIRE_TEXT" >> '${inbox}'`,
+    tell: `printf '%s|%s|%s\\n' "$HIRE_KIND" "$HIRE_NAME_OF" "$HIRE_TEXT" >> '${inbox}'`,
     run() { fs.writeFileSync(flag, ""); }, halt() { fs.rmSync(flag, { force: true }); },
     got() { try { return fs.readFileSync(inbox, "utf8").trim().split("\n").filter(Boolean); } catch { return []; } },
     /** One turn as buzz-acp leaves it: a user message from the chat and the agent's answer (closed or still running). */
@@ -186,7 +186,7 @@ test("toolkit#375 fila 25: a message or an alarm reaches it through its tell com
   const r = A.tell(h.sys, "seo", "publish the draft", { from: "ana" });
   assert.equal(r.did, "delivered");
   assert.equal(store.waiting("seo").length, 0);
-  assert.match(a.got()[0], /^message\|.*ana.*publish the draft/, "a letter signed with who sent it");
+  assert.match(a.got()[0], /^message\|seo\|.*ana.*publish the draft/, "a letter signed with who sent it, HIRE_NAME_OF set");
   a.halt();
   store.update((d) => { d.hires.seo.state = "asleep"; });
   assert.equal(A.tell(h.sys, "seo", "are you there?", { from: "ana" }).did, "woke", "not running: started, then told");
@@ -275,7 +275,7 @@ test("toolkit#375 fila 25: hire stop runs its stop command; a Herdr hire can't b
   finally { delete process.env.HIRE_NAME; }
 });
 
-test("toolkit#375 fila 25: its card says where it runs, whether it runs, its last words and what it can do", () => {
+test("toolkit#375 fila 25: its card says where it runs, whether it runs, its last words and what it can do", async () => {
   const h = fresh();
   const a = harness("seo");
   a.turn("s1", "status?", "All three posts are scheduled.");
@@ -290,10 +290,15 @@ test("toolkit#375 fila 25: its card says where it runs, whether it runs, its las
   assert.equal(d.external.said, "All three posts are scheduled.");
   assert.deepEqual([d.external.canStart, d.external.canStop, d.external.canTell], [true, true, true]);
   assert.match(d.face, /seo-awake\.svg$/, "awake face while it runs");
+  const F = await import("../../cli/faces.mjs");
+  assert.equal(F.liveState(get("seo"), null), "awake", "its space's face: awake while it runs, though it has no terminal");
+  assert.equal(F.liveState({ ...get("seo"), activity: "working" }, null), "working");
+  assert.equal(F.liveState({ ...get("seo"), state: "asleep" }, null), "asleep");
   // the card's keys: Enter starts, s stops, h reads its conversation, typing does nothing
   assert.equal(keys.keyAction({ keystroke: "enter" }, { external: true }), "wake");
   assert.equal(keys.keyAction({ keystroke: "s", key_char: "s" }, { external: true }), "stop");
   assert.equal(keys.keyAction({ keystroke: "h", key_char: "h" }, { external: true }), "history");
   assert.equal(keys.keyAction({ keystroke: "x", key_char: "x" }, { external: true }), null);
-  assert.equal(keys.keyAction({ keystroke: "x", key_char: "x" }), "wake", "a Herdr hire still wakes by typing");
+  assert.equal(keys.keyAction({ keystroke: "x", key_char: "x" }), "type", "a Herdr hire still starts a message by typing");
+  assert.equal(keys.keyAction({ keystroke: "s", key_char: "s" }), "type", "s and h are letters of a message for a Herdr hire");
 });

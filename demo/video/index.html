@@ -23,20 +23,19 @@
       #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; font-family: var(--font-display); color: var(--ink); }
       #stage { position: absolute; inset: 0; }
 
-      /* Light behind the panel: the hires' own colors (scout, medic, weekly). */
+      /* Light behind the panel: the hires' own colors. */
       .blob { position: absolute; border-radius: 50%; filter: blur(110px); opacity: 0; }
       #b1 { left: 40px; top: 80px; width: 620px; height: 460px; background: #34d399; }
       #b2 { left: 560px; top: 520px; width: 560px; height: 440px; background: #60a5fa; }
       #b3 { left: 120px; top: 640px; width: 520px; height: 400px; background: #f472b6; }
 
-      /* The Herdr window: real takes, 1890x993 px, shown at 0.6085 (1150x604). */
+      /* The Herdr window: one real recording of the app (1890x992), shown at 0.6085 (1150x604). */
       #panel { position: absolute; left: 70px; top: 238px; width: 1150px; height: 604px; border-radius: 22px;
         background: #16171a; border: 1px solid rgba(255, 255, 255, 0.10); overflow: hidden;
         box-shadow: 0 40px 120px rgba(0, 0, 0, 0.6); }
       #zoom { position: absolute; left: 0; top: 0; width: 1150px; height: 604px; transform-origin: 0 0; }
-      .take { position: absolute; left: 0; top: 0; width: 1150px; height: 604px; opacity: 0; }
-      #t-card0 { opacity: 1; }
-      .dim { position: absolute; left: 0; width: 1150px; background: rgba(7, 8, 10, 0.70); opacity: 0; }
+      #take { position: absolute; left: 0; top: 0; width: 1150px; height: 604px; }
+      .dim { position: absolute; left: 0; width: 1150px; background: rgba(14, 15, 18, 0.95); opacity: 0; }
       #dimTop { top: 0; height: 0; }
       #dimBot { bottom: 0; height: 0; }
 
@@ -65,146 +64,99 @@
     </style>
   </head>
   <body>
-    <div id="root" data-composition-id="main" data-start="0" data-duration="35" data-width="1920" data-height="1080">
-      <!-- Music: "Chill Lofi Melody Loop 95 BPM" by holizna, CC0 (https://freesound.org/people/holizna/sounds/629147/).
-           Muffled and low from frame 0, it opens up when hires appear at 3.4 s. -->
-      <audio id="bed" src="assets/music/holizna-chill-lofi-melody-loop-95bpm.mp3" data-start="0" data-duration="35" data-media-start="0" data-track-index="2"
-        data-fx-chain="{&quot;version&quot;:1,&quot;nodes&quot;:[{&quot;type&quot;:&quot;lowpass&quot;,&quot;id&quot;:&quot;n1&quot;,&quot;label&quot;:&quot;Muffle until the reveal&quot;,&quot;params&quot;:{&quot;frequency&quot;:350,&quot;q&quot;:1.4,&quot;poles&quot;:&quot;2&quot;}}]}"
-        data-automation="{&quot;version&quot;:1,&quot;lanes&quot;:[{&quot;target&quot;:&quot;volume&quot;,&quot;points&quot;:[{&quot;t&quot;:0,&quot;v&quot;:0},{&quot;t&quot;:0.6,&quot;v&quot;:0.34},{&quot;t&quot;:3.2,&quot;v&quot;:0.4},{&quot;t&quot;:3.5,&quot;v&quot;:0.55},{&quot;t&quot;:30.4,&quot;v&quot;:0.55},{&quot;t&quot;:30.8,&quot;v&quot;:0.62},{&quot;t&quot;:33,&quot;v&quot;:0.62},{&quot;t&quot;:35,&quot;v&quot;:0,&quot;curve&quot;:0.3}]},{&quot;target&quot;:&quot;fx.n1.frequency&quot;,&quot;points&quot;:[{&quot;t&quot;:0,&quot;v&quot;:350},{&quot;t&quot;:2.9,&quot;v&quot;:900,&quot;curve&quot;:0.6},{&quot;t&quot;:3.5,&quot;v&quot;:20000,&quot;curve&quot;:-0.4}]},{&quot;target&quot;:&quot;fx.n1.q&quot;,&quot;points&quot;:[{&quot;t&quot;:0,&quot;v&quot;:1.4},{&quot;t&quot;:2.9,&quot;v&quot;:2.2},{&quot;t&quot;:3.5,&quot;v&quot;:0.707}]}]}"></audio>
-      <div id="stage" class="clip" data-start="0" data-duration="35">
+    <div id="root" data-composition-id="main" data-start="0" data-duration="40.4" data-width="1920" data-height="1080">
+      <!-- Music: "Chill Lofi Melody Loop 95 BPM" by holizna, CC0 (https://freesound.org/people/holizna/sounds/629147/). -->
+      <audio id="bed" src="assets/music/holizna-chill-lofi-melody-loop-95bpm.mp3" data-start="0" data-duration="40.4" data-media-start="0" data-track-index="2"
+        data-automation="{&quot;version&quot;:1,&quot;lanes&quot;:[{&quot;target&quot;:&quot;volume&quot;,&quot;points&quot;:[{&quot;t&quot;:0,&quot;v&quot;:0},{&quot;t&quot;:0.8,&quot;v&quot;:0.5},{&quot;t&quot;:36.6,&quot;v&quot;:0.5},{&quot;t&quot;:37.2,&quot;v&quot;:0.62},{&quot;t&quot;:40.4,&quot;v&quot;:0,&quot;curve&quot;:0.3}]}]}"></audio>
+      <div id="stage" class="clip" data-start="0" data-duration="40.4">
         <div id="bg"></div><div id="grain"></div>
         <div id="b1" class="blob"></div><div id="b2" class="blob"></div><div id="b3" class="blob"></div>
-
         <div id="panel">
           <div id="zoom">
-            <img id="t-card0" class="take" src="assets/card0.png" alt="" />
-            <img id="t-typed" class="take" src="assets/typed.png" alt="" />
-            <img id="t-woke" class="take" src="assets/woke.png" alt="" />
-            <img id="t-memory" class="take" src="assets/memory.png" alt="" />
-            <img id="t-working" class="take" src="assets/working.png" alt="" />
-            <img id="t-answer" class="take" src="assets/answer.png" alt="" />
-            <img id="t-card1" class="take" src="assets/card1.png" alt="" />
+            <!-- The take, already cut and sped up (see README.md in this folder): the Hires list, + Hire, writing in pm's room,
+                 pm waking scout, scout answering, pm writing the plan, and the list afterwards. -->
+            <video id="take" src="assets/take.mp4" muted playsinline data-start="0" data-duration="36.83" data-track-index="1"></video>
           </div>
           <div id="dimTop" class="dim"></div>
           <div id="dimBot" class="dim"></div>
         </div>
-
         <div id="copy">
-          <div id="c1" class="cap"><div class="big">ChatGPT has Dots.<br />Grok has Bots.</div></div>
-          <div id="c2" class="cap"><div class="big">Claude Code now has <em>hires</em>.</div><div class="sub">Workers with a name, a face and a room of their own in Herdr.</div></div>
-          <div id="c3" class="cap"><div class="big">Done for now? It sleeps.</div><div class="sub">Its process ends. Zero tokens, and its whole conversation kept.</div></div>
-          <div id="c4" class="cap"><div class="kick">When there's work</div><div class="big">Call it by name.</div><div class="code">hire tell scout "…"</div></div>
-          <div id="c5" class="cap"><div class="big">It wakes in its own tab.</div><div class="sub">Your message first, then the note it left for itself.</div></div>
-          <div id="c6" class="cap"><div class="big">And gets to work.</div><div class="sub">Reads the code, answers you right there, and goes back to sleep.</div></div>
-          <div id="c7" class="cap"><div class="kick">It also wakes when</div>
-            <div class="waker"><div class="ic" style="background:#34d399"></div>an alarm rings<span>it sets its own</span></div>
-            <div class="waker"><div class="ic" style="background:#60a5fa"></div>a webhook hits<span>CI, cron, a form</span></div>
-            <div class="waker"><div class="ic" style="background:#f472b6"></div>another hire writes</div>
-          </div>
-          <div id="c8" class="cap"><div class="big">Your own Claude Code.</div><div class="sub">On your machine, on your own plan.</div></div>
+          <div id="c1" class="cap"><div class="big">Build your Claude Code team <em>like a company</em>.</div><div class="sub">And run it from a list in Herdr.</div></div>
+          <div id="c2" class="cap"><div class="big">Hire a role.</div><div class="sub">A name, a job and its own memory.</div></div>
+          <div id="c3" class="cap"><div class="big">It says hello, then sleeps.</div><div class="sub">Asleep it isn't running. Zero tokens.</div></div>
+          <div id="c4" class="cap"><div class="big">Write to it from its room.</div><div class="sub">Enter wakes it with your message.</div></div>
+          <div id="c5" class="cap"><div class="kick">pm wakes up</div><div class="big">It asks a teammate.</div><div class="sub">scout knows the code. It wakes, answers pm, and goes back to sleep.</div></div>
+          <div id="c6" class="cap"><div class="big">Then it answers you.</div><div class="sub">pm writes the dark-mode plan and sleeps again.</div></div>
+          <div id="c7" class="cap"><div class="kick">Back at your desk</div><div class="big">Who woke, why, and what they did.</div></div>
         </div>
-
         <div id="end">
           <div class="row endpart" id="end-faces">
-            <img src="assets/cubes/scout-asleep.svg" alt="" /><img src="assets/cubes/medic-awake.svg" alt="" /><img src="assets/cubes/weekly-asleep.svg" alt="" />
+            <img src="assets/cubes/scout-asleep.svg" alt="" /><img src="assets/cubes/medic-asleep.svg" alt="" /><img src="assets/cubes/weekly-asleep.svg" alt="" />
           </div>
           <h1 class="endpart" id="end-name">herdr-hires</h1>
-          <div class="endpart line" id="end-line">Claude Code workers that sleep until there's work</div>
+          <div class="endpart line" id="end-line">Your Claude Code team, asleep until there's work</div>
           <div class="endpart install" id="end-install">github.com/cofoundy/herdr-hires</div>
-          <div class="endpart credits" id="end-credits">Open source · Apache-2.0 · by Cofoundy</div>
+          <div class="endpart credits" id="end-credits">Open source · runs on your machine · by Cofoundy</div>
         </div>
       </div>
     </div>
     <script>
-      // Take px (1890x993) -> panel px: scale 0.6085.
+      // Take px (1890x992) -> panel px: scale 0.6085.
       const s = 1150 / 1890;
       const y = (v) => v * s;
       const H = 604;
       const tl = gsap.timeline({ paused: true });
       const capIn = (id, at) => tl.fromTo(id, { opacity: 0, y: 18, filter: "blur(10px)" }, { opacity: 1, y: 0, filter: "blur(0px)", duration: 0.55, ease: "power3.out" }, at);
       const capOut = (id, at) => tl.to(id, { opacity: 0, filter: "blur(8px)", duration: 0.3, ease: "power2.in" }, at);
-      // Spotlight a band of the take: [top, bottom] in take px.
-      const spot = (top, bot, at, d = 0.6) => {
-        tl.to("#dimTop", { height: y(top), duration: d, ease: "power3.inOut" }, at);
-        tl.to("#dimBot", { height: H - y(bot), duration: d, ease: "power3.inOut" }, at);
-      };
-      const unspot = (at, d = 0.5) => spot(0, 993, at, d);
-      // Zoom the take so the band [top, bottom] (take px) fills more of the panel.
       const zoomTo = (k, cx, cy, at, d = 0.8) => tl.to("#zoom", { scale: k, x: 575 - y(cx) * k, y: H / 2 - y(cy) * k, duration: d, ease: "power3.inOut" }, at);
       const zoomOut = (at, d = 0.7) => tl.to("#zoom", { scale: 1, x: 0, y: 0, duration: d, ease: "power3.inOut" }, at);
-      const swap = (from, to, at, d = 0.35) => { tl.to(to, { opacity: 1, duration: d, ease: "power2.inOut" }, at); tl.to(from, { opacity: 0, duration: d, ease: "power2.inOut" }, at + d * 0.6); };
-
       tl.set(["#dimTop", "#dimBot"], { height: 0, opacity: 1 }, 0);
-      tl.set("#zoom", { scale: 1.12, x: 575 - y(1000) * 1.12, y: H / 2 - y(470) * 1.12 }, 0);
-
-      // 1. The hook over the sleeping card. Frame 0 shows both (the thumbnail).
-      tl.fromTo("#panel", { scale: 0.97 }, { scale: 1, duration: 3.4, ease: "power2.out" }, 0);
-      tl.set("#c1", { opacity: 1 }, 0); capOut("#c1", 3.0);
-
-      // 2. Hires: face, name, what it does. Color comes up.
-      tl.to(".blob", { opacity: 0.30, duration: 1.4, ease: "power2.out", stagger: 0.12 }, 3.3);
-      capIn("#c2", 3.4);
-      zoomTo(1.9, 500, 250, 3.5); // the Hires list: face, name, what it does
-      capOut("#c2", 6.9);
-
-      // 3. Asleep: since when, what it waits for, where it left off.
-      zoomOut(7.0);
-      spot(150, 400, 7.1);
-      capIn("#c3", 7.2);
-      capOut("#c3", 10.4);
-      unspot(10.4);
-
-      // 4. Call it by name: the command typed under its card.
-      swap("#t-card0", "#t-typed", 10.6);
-      spot(560, 660, 10.8);
-      capIn("#c4", 10.8);
-      capOut("#c4", 13.6);
-      unspot(13.5, 0.3);
-
-      // 5. It wakes in its own tab, with its memory and its note.
-      zoomOut(13.7, 0.5);
-      swap("#t-typed", "#t-woke", 13.8, 0.25);
-      swap("#t-woke", "#t-memory", 14.6, 0.3);
-      spot(640, 740, 14.9);
-      capIn("#c5", 14.0);
-      capOut("#c5", 17.6);
-      unspot(17.5, 0.3);
-
-      // 6. It works and answers.
-      zoomOut(17.7, 0.5);
-      swap("#t-memory", "#t-working", 17.8, 0.3);
-      capIn("#c6", 18.0);
-      swap("#t-working", "#t-answer", 19.4, 0.3);
-      spot(580, 780, 19.8);
-      // 7. And back to sleep.
-      zoomOut(21.6, 0.5);
-      unspot(21.6, 0.4);
-      swap("#t-answer", "#t-card1", 21.8, 0.4);
-      capOut("#c6", 22.6);
-
-      // 8. The other wakers, on its own card.
-      spot(370, 575, 22.8);
-      zoomTo(1.4, 1210, 530, 22.8);
-      tl.set(".waker", { opacity: 0 }, 0);
-      capIn("#c7", 23.0);
-      tl.fromTo(".waker", { opacity: 0, x: -14 }, { opacity: 1, x: 0, duration: 0.45, ease: "power3.out", stagger: 0.9 }, 23.3);
-      tl.to("#zoom", { scale: 1.36, duration: 3.6, ease: "none" }, 23.6);
-      capOut("#c7", 27.0);
-      unspot(27.0);
-      zoomOut(27.0);
-
-      // 9. Your own Claude Code.
-      capIn("#c8", 27.3);
-      capOut("#c8", 30.3);
-
-      // 10. End card.
-      tl.to("#end", { opacity: 1, duration: 0.6, ease: "power2.inOut" }, 30.5);
-      tl.fromTo("#end-faces", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.6, ease: "back.out(1.6)" }, 30.7);
-      tl.fromTo("#end-name", { opacity: 0, filter: "blur(12px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.7, ease: "expo.out" }, 30.9);
-      tl.fromTo("#end-line", { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.6, ease: "power3.out" }, 31.2);
-      tl.fromTo("#end-install", { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.6, ease: "power3.out" }, 31.5);
-      tl.fromTo("#end-credits", { opacity: 0 }, { opacity: 1, duration: 0.6, ease: "power2.out" }, 31.7);
-
+      tl.set(".blob", { opacity: 0.3 }, 0);
+      // 1. The team asleep: the list and scout's room (0-5 s of the take). Frame 0 is the thumbnail.
+      tl.fromTo("#panel", { scale: 0.97 }, { scale: 1, duration: 4.5, ease: "power2.out" }, 0);
+      tl.set("#c1", { opacity: 1 }, 0);
+      tl.set("#zoom", { scale: 1.5, x: 575 - y(620) * 1.5, y: H / 2 - y(400) * 1.5 }, 0);
+      tl.to("#zoom", { scale: 1.38, x: 575 - y(680) * 1.38, y: H / 2 - y(430) * 1.38, duration: 4.6, ease: "sine.inOut" }, 0.2);
+      capOut("#c1", 4.7);
+      // 2. + Hire: name and job typed into the list (5-11.4 s).
+      zoomTo(2.1, 210, 230, 4.9, 0.9);
+      capIn("#c2", 5.1);
+      capOut("#c2", 11.0);
+      // 3. Its tab says hello and turns into its room (11.4-14.7 s, 4x).
+      zoomOut(11.2, 0.8);
+      capIn("#c3", 11.5);
+      capOut("#c3", 14.5);
+      // 4. Writing in pm's room (14.7-20.1 s).
+      zoomTo(1.75, 1480, 330, 14.7, 0.9);
+      // dim the room below the message box: its "waiting for" line is in the language pm chose
+      const spot = (top, bot, at, d = 0.6) => {
+        tl.to("#dimTop", { height: top, duration: d, ease: "power3.inOut" }, at);
+        tl.to("#dimBot", { height: H - bot, duration: d, ease: "power3.inOut" }, at);
+      };
+      spot(0, 400, 15.0);
+      capIn("#c4", 14.9);
+      capOut("#c4", 19.9);
+      spot(0, H, 19.9, 0.4);
+      // 5. The chain, 6x: pm asks scout, scout works while pm sleeps, scout answers, pm writes the plan (20.1-30.3 s).
+      zoomOut(20.0, 0.8);
+      capIn("#c5", 20.3);
+      zoomTo(1.55, 560, 420, 23.2, 0.8); // scout on the clock in the list while pm sleeps in its room
+      capOut("#c5", 25.3);
+      zoomOut(26.0, 0.7);
+      capIn("#c6", 25.6);
+      capOut("#c6", 30.1);
+      // 6. The list afterwards: woke when, by whom, and the note each one left (30.3-36.8 s).
+      zoomTo(2.15, 205, 300, 30.3, 1.0);
+      capIn("#c7", 30.6);
+      tl.to("#zoom", { scale: 2.25, duration: 5.0, ease: "none" }, 31.3);
+      capOut("#c7", 36.4);
+      // 7. End card.
+      tl.to("#end", { opacity: 1, duration: 0.6, ease: "power2.inOut" }, 36.6);
+      tl.fromTo("#end-faces", { opacity: 0, y: 16 }, { opacity: 1, y: 0, duration: 0.6, ease: "back.out(1.6)" }, 36.8);
+      tl.fromTo("#end-name", { opacity: 0, filter: "blur(12px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.7, ease: "expo.out" }, 37.0);
+      tl.fromTo("#end-line", { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.6, ease: "power3.out" }, 37.3);
+      tl.fromTo("#end-install", { opacity: 0, y: 12 }, { opacity: 1, y: 0, duration: 0.6, ease: "power3.out" }, 37.6);
+      tl.fromTo("#end-credits", { opacity: 0 }, { opacity: 1, duration: 0.6, ease: "power2.out" }, 37.8);
       window.__timelines["main"] = tl;
     </script>
   </body>

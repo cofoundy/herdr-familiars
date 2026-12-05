@@ -1,0 +1,122 @@
+// Faces in herdr-spacebar's sidebar: each hire's space shows its face in the state it is in now — needs you, blocked,
+// working, awake, waking, falling asleep, asleep, stopped — with spacebar's badge, motion and label for that state.
+// The drawing comes from the layer's `face_cmd` when there is one (`sh -c`, with HIRE_NAME_OF and HIRE_STATE; it
+// prints a path or an svg), else from the engine's cubes. A space another program already paints is left alone, and
+// live.json is written only when it changes.
+// Ported from cofoundy-toolkit herdr-app/sesiones/avatares.py (estado_de, vistas, entrada, publicar, _publicar_live,
+// nuestro, publicados; toolkit#375 row 18). The drawing (caras.py, cuadros.py) stays in the layer.
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import * as store from "./store.mjs";
+import * as R from "./rules.mjs";
+import * as H from "./herdr.mjs";
+
+// most urgent first: two hires in one space show the one that needs the person most
+export const STATES = ["needs_you", "blocked", "working", "waking", "awake", "falling", "asleep", "stopped"];
+
+// how each state looks (avatares.py MOVIMIENTO, BADGE, CHIP, ETIQUETA): only "needs you" and "blocked" ask for
+// attention; "working" moves a little, "needs you" clearly, a sleeping one breathes. Labels ≤ 16 chars.
+const LOOK = {
+  needs_you: { motion: "bounce", badge: "?", alert: true, tone: "attention" },
+  blocked: { badge: "!", alert: true, tone: "warning" },
+  working: { motion: "look", tone: "info" },
+  waking: { tone: "info" },
+  awake: {},
+  falling: { tone: "quiet" },
+  asleep: { motion: "breathe", tone: "quiet" },
+  stopped: { tone: "quiet" },
+};
+export const WORDS = {
+  en: { needs_you: "needs you", blocked: "blocked", working: "working", waking: "waking up", awake: "awake", falling: "falling asleep", asleep: "asleep", stopped: "stopped" },
+  es: { needs_you: "te toca", blocked: "bloqueada", working: "trabajando", waking: "despertando", awake: "despierta", falling: "durmiéndose", asleep: "zzz", stopped: "sin sesión" },
+};
+const NO_LABEL = new Set(["awake"]); // an awake hire's row shows its branch like any space (no chip)
+
+/** The state its face shows (estado_de). `entry` is its terminal in `hc ls` this pass, or undefined when not read:
+ * then an awake hire keeps what it showed last (`last`). Working or blocked is never "needs you". */
+export function liveState(f, entry, last) {
+  if (f.state === "asleep" || f.state === "falling" || f.state === "waking" || f.state === "stopped") return f.state;
+  if (f.external) return f.activity === "working" ? "working" : "awake"; // no terminal: its transcript says (external.mjs)
+  const st = entry === undefined ? (last === "working" || last === "blocked" ? last : "idle") : R.terminalState(entry);
+  if (st === "working") return "working";
+  if (st === "blocked") return "blocked";
+  return f.needsYou ? "needs_you" : "awake";
+}
+
+/** The live.json entry for a hire's space (entrada). */
+export function entry(f, state, icon, lang = "en") {
+  const words = WORDS[lang] ?? WORDS.en;
+  const why = state === "asleep" && f.why ? ` · ${R.oneLine(f.why, 160)}` : "";
+  const e = { icon, shape: "silhouette", tooltip: R.oneLine(`${f.name} · ${words[state] ?? state}${why}`, 240), ...LOOK[state] };
+  if (!NO_LABEL.has(state)) e.label = words[state] ?? state;
+  if (!e.tone) delete e.tone;
+  return e;
+}
+
+const facesDir = () => path.join(store.appHome(), "data", "hires", "faces");
+
+/** Is this icon path one of ours (the engine's or face_cmd's output we stored)? (nuestro) */
+export function ours(icon) {
+  return typeof icon === "string" && path.dirname(icon) === facesDir();
+}
+
+/** The face for a hire in a state: face_cmd's (a path it prints, or its svg stored by content), else the cube. */
+export function faceFor(sys, f, state, cubes, cfg = store.config()) {
+  const cube = state === "asleep" || state === "falling" || state === "stopped" ? cubes.asleep : cubes.awake;
+  if (!cfg.face_cmd) return { icon: cube };
+  const r = sys.exec("env", [`HIRE_NAME_OF=${f.name}`, `HIRE_STATE=${state}`, "/bin/sh", "-c", cfg.face_cmd], { timeout: 10_000 });
+  const out = (r.stdout ?? "").trim();
+  if (r.code === 0 && /^(<\?xml|<svg)/i.test(out)) {
+    const file = path.join(facesDir(), `${f.name}-${state}-${crypto.createHash("sha1").update(out).digest("hex").slice(0, 8)}.svg`);
+    if (!fs.existsSync(file)) store.writeAtomic(file, out + "\n"); // a new drawing gets a new name: Herdr keeps pictures by path
+    return { icon: file };
+  }
+  const p = out.split("\n").map((s) => s.trim()).find(Boolean);
+  if (r.code === 0 && p && fs.existsSync(path.resolve(p))) return { icon: path.resolve(p) };
+  return { icon: cube, error: `face_cmd gave no face for ${state} (${r.code !== 0 ? `exit ${r.code}` : "no svg or file"}): the cube instead` };
+}
+
+/** Paint every hire's space. `ls` = `hc ls` of this pass (undefined: not read; awake hires keep their last state).
+ * `cubes(name)` draws the engine's faces. → true if spacebar is installed. */
+export function paint(db, { sys = H.realSys, ls, cubes, cfg = store.config(), log = () => {} } = {}) {
+  const app = store.appHome();
+  if (!fs.existsSync(path.join(app, "mods", "spacebar"))) return false;
+  const file = path.join(app, "data", "spacebar", "live.json");
+  let raw = null, live = {};
+  try { raw = fs.readFileSync(file, "utf8"); live = JSON.parse(raw); } catch (e) {
+    if (raw !== null) { log(`faces: ${file} is not JSON; not touching it`); return true; } // someone else's broken file
+  }
+  if (!live || typeof live !== "object" || Array.isArray(live)) live = {};
+  const before = JSON.stringify(live);
+  const mine = new Set(db.liveKeys ?? []);
+  const lang = cfg.sign?.lang === "es" ? "es" : "en";
+  const shown = db.faces ?? {};
+  const view = {}; // space → {f, state}
+  for (const f of Object.values(db.hires)) {
+    if (!f.space) continue;
+    const state = liveState(f, ls ? (f.terminal ? ls[f.terminal] ?? null : null) : undefined, shown[f.name]?.state);
+    const v = view[f.space];
+    if (!v || STATES.indexOf(state) < STATES.indexOf(v.state)) view[f.space] = { f, state };
+  }
+  const faces = {}, keys = [];
+  for (const [space, { f, state }] of Object.entries(view)) {
+    const prev = live[space];
+    if (prev && !mine.has(space) && !ours(prev.icon)) continue; // another program (or the person) paints this space
+    const had = shown[f.name];
+    let icon = had?.state === state && had.cmd === (cfg.face_cmd ?? null) && had.icon && fs.existsSync(had.icon) ? had.icon : null;
+    if (!icon) {
+      const got = faceFor(sys, f, state, cubes(f.name), cfg);
+      if (got.error) log(`${f.name}: ${got.error}`);
+      icon = got.icon;
+    }
+    faces[f.name] = { state, icon, cmd: cfg.face_cmd ?? null };
+    live[space] = entry(f, state, icon, lang);
+    keys.push(space);
+  }
+  for (const k of mine) if (!keys.includes(k) && live[k] && (ours(live[k].icon) || !live[k].icon)) delete live[k]; // it left that space
+  if (JSON.stringify(live) !== before) store.writeAtomic(file, JSON.stringify(live, null, 2));
+  const changed = JSON.stringify(keys) !== JSON.stringify(db.liveKeys ?? []) || JSON.stringify(faces) !== JSON.stringify(Object.fromEntries(Object.entries(shown).filter(([n]) => faces[n])));
+  if (changed) store.update((d) => { d.liveKeys = keys; d.faces = faces; });
+  return true;
+}

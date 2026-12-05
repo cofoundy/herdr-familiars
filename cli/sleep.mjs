@@ -9,6 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import * as store from "./store.mjs";
 import * as R from "./rules.mjs";
+import * as WT from "./waits.mjs";
 
 export const RETRY_S = 300; // a before_sleep that said no isn't asked again for 5 min (REINTENTO_CIERRE_S)
 export const GATE_TIMEOUT_MS = 60_000; // as long as the toolkit gives closeout.py
@@ -92,7 +93,7 @@ export function idleStep(sys, name, { entry, ls, now = new Date(), doSleep, cfg 
     if (f.idleSince || f.sleepsAt) store.update((d) => { if (d.hires[name]) Object.assign(d.hires[name], CLEAR); });
   };
   // no countdown: off, not idle, it needs its person, or messages are on their way to it
-  if (!mins || st !== "idle" || f.needsYou || store.waiting(name).length) { reset(); return null; }
+  if (!mins || st !== "idle" || f.needsYou || store.waiting(name, { now }).length || WT.held(f, now)) { reset(); return null; } // held: a meeting (hire hold)
   const turn = entry?.turn ?? null;
   if (!f.idleSince || f.idleTurn !== turn) { // someone wrote (or it worked again): from zero
     const since = now.toISOString();

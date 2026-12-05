@@ -11,8 +11,11 @@ import * as Sleep from "./sleep.mjs";
 import { realSys } from "./herdr.mjs";
 import * as S from "./service.mjs";
 import { repair } from "./repair.mjs";
+import * as ID from "./identity.mjs";
 import * as P from "./plug.mjs";
 import * as X from "./external.mjs";
+import * as LS from "./listens.mjs";
+import * as WT from "./waits.mjs";
 
 const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asleep until there's work
 
@@ -25,15 +28,27 @@ const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asl
   hire alarm <name> --at <when> [msg]   wake it at a time (+30m, +2h, +1d, 09:30, ISO)
   hire sleep [--why W] [--note N] [--until <when>] [--now]
                                         (inside a hire) fall asleep when this turn ends
-  hire wake <name>                      wake it now, by hand
+  hire wake <name> [--focus]            wake it now, by hand (--focus: where it lives, in front)
+  hire who <name|session> [--json]      who a name or a session is, and where it lives
   hire ls [--json]                      who exists, awake or asleep, and what wakes them
   hire adopt <name> [--about A] [--group G] [--plain]
                                         this Claude Code session becomes a hire
   hire adopt <name> --session ID --dir D [--terminal T | --state asleep --space SP --tab TB]
              [--group G] [--plain] [--json] [-- <claude flags>]
                                         a session becomes a hire, from outside it
+                                        (a name lives in one session: --relevo --why W moves it on purpose)
   hire set <name> key=value…            a per-hire key (idle_sleep, before_sleep, debounce, group…); key= unsets
-  hire set --global key=value…          a config key (place_cmd, attend, sign, debounce_s…)
+  hire set --global key=value…          a config key (place_cmd, face_cmd, attend, sign, debounce_s…)
+  hire listen <name> --from WHO [--why W] [--until T] [--hours "L-V 09:00-18:00 America/Lima"] [--take] [--id ID] [--json]
+                                        a message from WHO is for it (one hire per sender: --take moves it here)
+  hire drop <name> --from WHO | --id ID [--json]   stop listening
+  hire ls --listens [--hire H] [--by-from] [--json]   every box's listens (from the shared listens file)
+  hire event --from WHO [--urgent] [--id ID] [--json] -- <text…>
+                                        a message from WHO: to the hire of this box that listens to it; out of its
+                                        hours it waits for the opening unless --urgent
+  hire hold <name> --until T [--then TEXT] [--json] | --off    a meeting: it doesn't sleep before T; TEXT at T
+  hire wait <name> --for <terminal|hire> [--why W] [--json] | --off [--for X]
+                                        it is told when that one ends its turn (and doesn't ask its person meanwhile)
   hire release <name> [--json]          let it go without touching its terminal; prints what it had queued
   hire forget <name>                    remove it (its conversation stays in Claude Code)
   hire screen <name>                    its last screen before it fell asleep
@@ -48,6 +63,8 @@ const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asl
   hire attention [--json]               who needs you, what is stuck, which usage limits wait for their reset
   hire notify <text…>                   a system notification (what the daemon uses for stuck messages)
   hire webhook on [--port N] [--host H] | off   let anything POST /tell/<name>
+  hire you [name]                       the name your messages carry (default: your login)
+  hire sidebar [off]                    the Hires list in Herdr's sidebar (setup adds it once)
   hire setup                            install the card into Herdr and the hire command
   hire daemon status|stop [--json]      the small process that rings alarms and puts hires to sleep
   hire daemon on [--dry-run] | off      run it as a user service (launchd, systemd, Task Scheduler): it starts
@@ -56,7 +73,7 @@ const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asl
   (hire new <name> … works too)
 `;
 
-const FLAGS = new Set(["json", "plain", "urgent", "now", "global"]); // take no value
+const FLAGS = new Set(["json", "plain", "urgent", "now", "global", "take", "off", "listens", "by-from"]); // take no value
 const MANY = new Set(["env"]); // may repeat
 
 function parse(argv) {
@@ -94,7 +111,7 @@ function line(f, now = new Date()) {
   const bits = [state];
   if (f.why && f.state !== "awake") bits.push(`waits for: ${R.oneLine(f.why, 60)}`);
   if (next) bits.push(`⏰ ${R.shortTime(next.at, now)}`);
-  const w = store.waiting(f.name).length;
+  const w = store.waiting(f.name, { all: true }).length;
   if (w) bits.push(`${w} message(s) waiting`);
   return `${f.name.padEnd(14)} ${bits.join(" · ")}${f.about ? `\n${"".padEnd(15)}${R.oneLine(f.about, 90)}` : ""}`;
 }
@@ -139,7 +156,7 @@ async function daemonRun({ service = false } = {}) {
     for (const l of S.pass({ tick: () => [...(n ? A.tick(sys) : []), ...attention.tick(sys)], repair: () => (n ? repair(sys) : []), guard, service, state })) A.log(l);
     // the service runs the CLI from where it is installed: a new version on disk means leave and be started again
     if (service && Date.now() - (state.versionAt ?? started) > 60_000 && (state.versionAt = Date.now()) && A.version() !== version) { A.log(`daemon ${process.pid}: version ${A.version()} on disk, restarting`); bye(75); }
-    const busy = Object.values(db.hires).some((f) => f.state === "falling") || Object.keys(db.hires).some((k) => store.waiting(k).length);
+    const busy = Object.values(db.hires).some((f) => f.state === "falling") || Object.keys(db.hires).some((k) => store.waiting(k, { all: true }).length);
     await new Promise((r) => setTimeout(r, busy ? 1000 : 2000));
   }
   A.log(`daemon ${process.pid} down`);
@@ -192,7 +209,7 @@ async function main(argv) {
     case "tell": case "send": {
       const [name, ...words] = pos;
       if (!name) throw new A.Oops("hire tell <name> <message…>");
-      let text = words.join(" ");
+      let text = [...words, ...rest].join(" "); // after `--` the message is taken as is (it may start with a dash)
       if (!text && !process.stdin.isTTY) text = fs.readFileSync(0, "utf8");
       const env = envOf(opt.env);
       if (opt.json) { // a layer's tell: saved under the lock and back at once; the daemon delivers it
@@ -228,10 +245,21 @@ async function main(argv) {
       if (!pos[0]) throw new A.Oops("hire wake <name>");
       const t = A.wake(sys, pos[0]);
       const st = store.load().hires[pos[0]]?.state;
-      console.log(st === "waking" ? `${pos[0]} is waking up in ${t}` : `${pos[0]} is awake (${t})`);
+      const front = opt.focus ? ID.focus(sys, pos[0]) : false; // `go NAME`: where it lives, in front
+      if (opt.json) { console.log(JSON.stringify({ name: pos[0], terminal: t ?? null, state: st ?? null, ...(opt.focus ? { front } : {}) })); return 0; }
+      console.log((st === "waking" ? `${pos[0]} is waking up in ${t}` : `${pos[0]} is awake (${t})`) + (opt.focus ? (front ? ", in front" : " (Herdr didn't bring it to the front)") : ""));
       return 0;
     }
     case "ls": {
+      if (opt.listens) {
+        const now = new Date(), me = LS.host();
+        let list = LS.open({ now, all: true }).filter((l) => !str(opt.hire) || l.hire === opt.hire).map((l) => LS.view(l, now, me));
+        const view = opt["by-from"] ? LS.byFrom(list) : list;
+        if (opt.json) { console.log(JSON.stringify({ host: me, file: LS.file(), listens: view }, null, 2)); return 0; }
+        if (!list.length) { console.log("Nobody listens to anyone."); return 0; }
+        for (const l of list) console.log(`${l.from.padEnd(28)} → ${l.hire}${l.here ? "" : `@${l.host}`}${l.why ? ` · ${l.why}` : ""}${l.hours ? ` · ${l.hours}` : ""} · ${l.expired ? "ended" : "until"} ${String(l.until ?? "").slice(0, 10)}`);
+        return 0;
+      }
       const db = store.load();
       const fs_ = Object.values(db.hires);
       if (opt.json) { console.log(JSON.stringify({ hires: fs_.map(P.lsView), daemon: A.daemonPid() }, null, 2)); return 0; }
@@ -244,13 +272,13 @@ async function main(argv) {
       const f = store.load().hires[pos[0]];
       if (!f) { console.log(JSON.stringify({ missing: true, name: pos[0] })); return 0; }
       A.ensureDaemon();
-      const view = Sleep.withCardLines(R.cardView(f, { face: A.faces(f.name)[f.external && f.state !== "asleep" ? "awakeRel" : "asleepRel"], scene: A.scenes(f.name, f.about), waiting: store.waiting(f.name).length, webhook: webhookUrl() }), f.name);
+      const view = Sleep.withCardLines(R.cardView(f, { face: A.faces(f.name)[f.external && f.state !== "asleep" ? "awakeRel" : "asleepRel"], scene: A.scenes(f.name, f.about), waiting: store.waiting(f.name, { all: true }).length, webhook: webhookUrl() }), f.name);
       console.log(JSON.stringify(f.external ? { ...view, ...X.cardExtra(f) } : view));
       return 0;
     }
     case "roster": { // read by the sidebar mod
       const db = store.load();
-      console.log(JSON.stringify({ hires: Object.values(db.hires).map((f) => ({ ...R.rosterView(f, { face: A.faces(f.name), waiting: store.waiting(f.name).length }), group: f.group ?? null })) }));
+      console.log(JSON.stringify({ hires: Object.values(db.hires).map((f) => ({ ...R.rosterView(f, { face: A.faces(f.name), waiting: store.waiting(f.name, { all: true }).length }), group: f.group ?? null })) }));
       return 0;
     }
     case "sidebar": {
@@ -265,16 +293,17 @@ async function main(argv) {
       return 0;
     }
     case "history": return Sleep.historyCmd(pos, opt);
+    case "who": return ID.whoCmd(sys, pos[0], { json: Boolean(opt.json) });
     case "adopt": {
       if (!pos[0]) throw new A.Oops("hire adopt <name> [--about \"...\"]   (from outside: --session ID --dir D)");
       if (opt.session !== undefined) {
         if (typeof opt.session !== "string") throw new A.Oops("hire adopt <name> --session <id> --dir <folder>");
-        const f = P.adoptSession(sys, { name: pos[0], session: opt.session, dir: str(opt.dir), terminal: str(opt.terminal), group: str(opt.group), about: str(opt.about) ?? "", plain: Boolean(opt.plain), flags: rest, debounce: str(opt.debounce), state: str(opt.state), space: str(opt.space), tab: str(opt.tab) });
+        const f = P.adoptSession(sys, { name: pos[0], session: opt.session, dir: str(opt.dir), terminal: str(opt.terminal), group: str(opt.group), about: str(opt.about) ?? "", plain: Boolean(opt.plain), flags: rest, debounce: str(opt.debounce), state: str(opt.state), space: str(opt.space), tab: str(opt.tab), relevo: Boolean(opt.relevo), why: str(opt.why) });
         if (opt.json) console.log(JSON.stringify(P.lsView(f)));
         else console.log(`${f.name} is a hire now (${f.state}${f.terminal ? ` in ${f.terminal}` : ""}). Reach it with: hire tell ${f.name} "…"`);
         return 0;
       }
-      const f = A.adopt(sys, { name: pos[0], about: str(opt.about) ?? "" });
+      const f = A.adopt(sys, { name: pos[0], about: str(opt.about) ?? "", relevo: Boolean(opt.relevo), why: str(opt.why) });
       const extra = { ...(opt.plain ? { plain: true } : {}), ...(str(opt.group) ? { group: opt.group } : {}), ...(rest.length ? { flags: rest } : {}) };
       if (Object.keys(extra).length) store.update((d) => Object.assign(d.hires[f.name], extra));
       console.log(`This session is now ${f.name}. Others reach it with: hire tell ${f.name} "…". Put it to sleep with: hire sleep --why "…"`);
@@ -293,6 +322,59 @@ async function main(argv) {
       if (opt.json) console.log(JSON.stringify({ id: pos[1], result: r }));
       else console.log({ removed: `message ${pos[1]} taken back`, delivered: `message ${pos[1]} was already delivered`, missing: `${pos[0]} has no message ${pos[1]}` }[r]);
       return r === "removed" ? 0 : 1;
+    }
+    case "listen": {
+      if (!pos[0]) throw new A.Oops("hire listen <name> --from <who> [--why W] [--until T] [--hours H] [--take] [--id ID]");
+      try {
+        const l = LS.listen(pos[0], { from: str(opt.from), why: opt.why, until: opt.until, hours: opt.hours, take: Boolean(opt.take), id: str(opt.id) });
+        if (opt.json) console.log(JSON.stringify(l));
+        else console.log(`${l.hire} ${l.state === "renewed" ? "still listens" : "listens"} to ${l.from}${l.hours ? ` (${l.hours}; out of it only urgent ones at once)` : ""}, until ${l.until.slice(0, 10)}${l.replaced ? `; ${l.replaced.hire} on ${l.replaced.host} no longer does` : ""}`);
+        A.ensureDaemon();
+        return 0;
+      } catch (e) {
+        if (!(e instanceof LS.Taken)) throw e;
+        if (opt.json) console.log(JSON.stringify({ hire: pos[0], from: str(opt.from), taken: e.owner, error: e.message }));
+        else console.error(e.message);
+        return 3;
+      }
+    }
+    case "drop": {
+      if (!pos[0]) throw new A.Oops("hire drop <name> --from <who> | --id <listen id>");
+      const r = LS.drop(pos[0], { from: str(opt.from), id: str(opt.id) });
+      console.log(opt.json ? JSON.stringify({ hire: pos[0], ...r }) : `${pos[0]} no longer listens (${r.dropped.join(", ")})`);
+      return 0;
+    }
+    case "event": {
+      const text = [...pos, ...rest].join(" ").trim();
+      const from = str(opt.from);
+      if (!from || !text) throw new A.Oops("hire event --from <who> [--urgent] [--id ID] -- <text…>");
+      const out = P.event({ from, text, urgent: Boolean(opt.urgent), id: str(opt.id) });
+      if (out.listened === false) {
+        if (opt.json) console.log(JSON.stringify(out));
+        else console.error(out.elsewhere.length ? `hire: ${from} is listened on ${out.elsewhere.map((x) => `${x.host} (${x.hire})`).join(", ")}, not on this box` : `hire: nobody listens to ${from}`);
+        return out.elsewhere.length ? 4 : 1;
+      }
+      console.log(opt.json ? JSON.stringify(out) : out.after ? `for ${out.hire}: out of its hours, it goes in at ${out.after}` : `for ${out.hire}: on its way`);
+      return 0;
+    }
+    case "hold": {
+      if (!pos[0] || (!opt.off && !str(opt.until))) throw new A.Oops("hire hold <name> --until <when> [--then TEXT] | --off");
+      const h = WT.hold(pos[0], { until: str(opt.until), then: opt.then, off: Boolean(opt.off) });
+      if (h) A.ensureDaemon();
+      console.log(opt.json ? JSON.stringify({ name: pos[0], hold: h }) : h ? `${pos[0]} stays awake until ${h.until}` : `${pos[0]}: hold off`);
+      return 0;
+    }
+    case "wait": {
+      if (!pos[0]) throw new A.Oops("hire wait <name> --for <terminal|hire> [--why W] | --off [--for X]");
+      if (opt.off) {
+        const off = WT.unwait(pos[0], { for: opt.for });
+        console.log(opt.json ? JSON.stringify({ name: pos[0], off: off.map((w) => w.for) }) : `${pos[0]} no longer waits for ${off.map((w) => w.for).join(", ") || "anything"}`);
+        return 0;
+      }
+      const w = WT.wait(sys, pos[0], { for: str(opt.for), why: opt.why });
+      A.ensureDaemon();
+      console.log(opt.json ? JSON.stringify({ name: pos[0], wait: w }) : `${pos[0]} waits for ${w.for}: told when it ends its turn`);
+      return 0;
     }
     case "release": {
       if (!pos[0]) throw new A.Oops("hire release <name> [--json]");
@@ -345,6 +427,12 @@ async function main(argv) {
       A.paintLive();
       return 0;
     }
+    case "you": { // the name your messages carry, from the card or \`hire tell\`
+      const c = store.config();
+      if (pos[0]) { c.you = pos[0]; store.saveConfig(c); }
+      console.log(c.you || process.env.USER || "someone");
+      return 0;
+    }
     case "attend": {
       const c = store.config();
       if (pos[0] === "all" || pos[0] === "hires") { c.attend = pos[0]; store.saveConfig(c); if (pos[0] === "all") A.ensureDaemon(); }
@@ -374,7 +462,8 @@ async function main(argv) {
     case "hook": { // Claude Code SessionStart: keep the card current and the daemon alive; never fails, prints nothing
       try {
         const inst = A.installedVersion();
-        if (!inst || inst.version !== A.version() || inst.cli !== A.CLI) { A.setup(sys, { quiet: true }); A.paintLive(); } // a new version may draw new faces
+        // a new version may draw new faces; a reinstall may have removed the mods or the command
+        if (!inst || inst.version !== A.version() || inst.cli !== A.CLI || !A.setupIntact()) { A.setup(sys, { quiet: true }); A.paintLive(); }
         if (Object.keys(store.load().hires).length || attention.wanted()) A.ensureDaemon();
       } catch (e) { A.log(`hook: ${e.message}`); }
       return 0;
@@ -425,6 +514,6 @@ async function main(argv) {
 }
 
 main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => {
-  if (e instanceof A.Oops || e instanceof S.Failed) { console.error(e.message); process.exitCode = 1; }
+  if (e instanceof A.Oops || e instanceof S.Failed) { console.error(e.message); process.exitCode = e.exitCode ?? 1; } // a taken name or session: 3
   else { console.error(e?.stack ?? e); process.exitCode = 1; }
 });

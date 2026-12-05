@@ -64,9 +64,10 @@ export function readTail(file, len = 262_144) {
   return { closed, said, at };
 }
 
-/** Run one of its commands with `sh -c`, with HIRE_NAME, HIRE_DIR, HIRE_SESSION and `extra` in its environment. */
+/** Run one of its commands with `sh -c`, with HIRE_NAME_OF, HIRE_DIR, HIRE_SESSION and `extra` in its environment
+ * (not HIRE_NAME, as before_sleep and face_cmd: a `hire` call inside the command must not take itself for the hire). */
 function run(sys, f, cmd, extra = {}) {
-  const env = { HIRE_NAME: f.name, HIRE_DIR: f.dir, HIRE_SESSION: f.session ?? "", ...extra };
+  const env = { HIRE_NAME_OF: f.name, HIRE_DIR: f.dir, HIRE_SESSION: f.session ?? "", ...extra };
   return sys.exec("env", [...Object.entries(env).map(([k, v]) => `${k}=${v}`), "sh", "-c", cmd], { timeout: CMD_S });
 }
 const said = (r) => R.oneLine((r.stderr || r.stdout || "").trim(), 300);

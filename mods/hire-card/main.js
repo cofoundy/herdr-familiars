@@ -4,7 +4,7 @@
 // An external hire (one that runs outside Herdr, `hire attach --external`) keeps this card as its whole tab: where it
 // runs, whether it runs, what it is doing and its last words, with Start (Enter), Stop (s) and its conversation (h).
 import { View, div, image, svg } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { v_flex, h_flex, InputState, Input } from "gpui-base";
 import { theme, exec, appHome, props, nextCommand, readTextFile, watchFolder, run } from "herdr";
 import { keyAction } from "./keys.js";
 
@@ -17,6 +17,11 @@ export default class HireCard extends View {
     this.error = null;
     this.waking = false;
     this.h = cx.focus_handle();
+    // the message box: what you write wakes it with your message, and it answers you right here in its tab
+    this.input = InputState.new({ placeholder: `Write to ${this.name ?? "it"}…  Enter sends and wakes it` });
+    this.input.on("submit", (_e, cx) => this.send(cx));
+    this.input.on("focus", () => { this.typing = true; });
+    this.input.on("blur", () => { this.typing = false; });
     cx.spawn(async (cx) => {
       this.cli = await this.findCli();
       await this.read(cx);
@@ -26,7 +31,11 @@ export default class HireCard extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const c = await nextCommand();
-        if (c === "focus") this.h.focus();
+        if (c === "focus") { // focusing its pane puts you in its message box: typing writes to it
+          const x = this.data?.external;
+          if (x && !x.canTell) this.h.focus(); // an external hire with no way to get messages has no box
+          else this.input.focus();
+        }
         else if (c === "wake") this.wake(cx);
         cx.notify();
       }
@@ -68,6 +77,25 @@ export default class HireCard extends View {
     });
   }
 
+  send(cx) {
+    const text = this.input.value().trim();
+    if (!text) { this.wake(cx); return; } // Enter in an empty box wakes it by hand
+    if (this.waking || this.data?.missing) return;
+    this.waking = true;
+    this.error = null;
+    this.input.set_value("");
+    this.input.blur();
+    cx.notify();
+    cx.spawn(async (cx) => {
+      try {
+        const r = await this.hire(["tell", this.name, text]);
+        if (r.code !== 0) throw new Error((r.stderr || r.stdout || "couldn't send it").trim().split("\n").pop());
+        if (this.data?.external) { this.waking = false; await this.read(cx); } // it went through its tell command
+      } catch (e) { this.error = String(e?.message ?? e); this.waking = false; this.input.set_value(text); }
+      cx.notify();
+    });
+  }
+
   stop(cx) {
     if (!this.data?.external?.canStop || this.stopping) return;
     this.stopping = true;
@@ -94,9 +122,11 @@ export default class HireCard extends View {
   }
 
   key(e, cx) {
-    const a = keyAction(e, { external: Boolean(this.data?.external) });
+    if (this.typing) return; // the box has the keyboard: its own keys, Enter included, are its
+    const x = this.data?.external;
+    const a = keyAction(e, { external: Boolean(x) });
     if (a === "wake") this.wake(cx);
-    else if (a === "screen") this.screen();
+    else if (a === "type") { this.input.focus(); this.input.replace(e.key_char); }
     else if (a === "stop") this.stop(cx);
     else if (a === "history") this.history();
     cx.notify();
@@ -128,7 +158,7 @@ export default class HireCard extends View {
       .when(primary, (el) => el.bg(color).text_color("#0B1A2E").font_semibold())
       .when(!primary, (el) => el.bg(t.background + "00").border(1).border_color(t.border).text_color(t.foreground).hover((x) => x.bg(t.hover)))
       .on_click((_e, cx) => { on(cx); cx.notify(); })
-      .child(div().text_size(13).child(s)).child(div().text_size(11).opacity(0.65).child(key));
+      .child(div().text_size(13).child(s)).when(Boolean(key), (el) => el.child(div().text_size(11).opacity(0.65).child(key)));
 
     // the room: its picture, and the Zzz rising from the hire's head
     const sc = d.scene;
@@ -153,6 +183,10 @@ export default class HireCard extends View {
           .child(div().text_size(26).font_semibold().child(d.name))
           .child(div().px(10).py(3).rounded(999).bg(color + "24").border(1).border_color(color + "55").text_size(12).text_color(t.foreground).child(status)))
         .when(Boolean(d.about), (el) => el.child(text(d.about, t.muted, 13.5))))
+      // a message box: for an external hire only when it has a way to get messages (its tell command)
+      .when(!x || x.canTell, (el) => el.child(h_flex().gap(8).items_center()
+        .child(Input.new(this.input).flex_1().min_w(0).h(40).px(12).rounded(10).border_1().border_color(color + "88").bg(color + "10").text_size(13.5).text_color(t.foreground))
+        .child(button("hire-send", "Send", "⏎", true, (cx) => (this.input.value().trim() ? this.send(cx) : this.wake(cx))))))
       .when(Boolean(x), (el) => el.child(section("RUNS OUTSIDE HERDR", v_flex().gap(6)
         .child(text(x.where, t.foreground, 13.5))
         .when(Boolean(x.twin), (y) => y.child(text(`Also open in Herdr (${x.twin}): two copies of one agent. Close one.`, t.blocked, 12.5)))
@@ -168,18 +202,19 @@ export default class HireCard extends View {
         .children(lines.map((l) => text(l, t.muted, 12.5))))))
       .when(!x || alarms.length > 0 || x.canTell, (el) => el.child(section(x ? "REACHES IT" : "WAKES WHEN", v_flex().gap(6)
         .children(alarms.map((a) => chip("alarm", `${a.at}${a.text ? ` · ${a.text}` : ""}`, true)))
-        .when(!x || x.canTell, (y) => y.child(chip("mail", `Someone writes to it · hire tell ${d.name} "…"`, false)))
+        .when(!x || x.canTell, (y) => y.child(chip("mail", x ? "Someone writes to it, here or with hire tell" : "Someone writes to it, here or from another hire", false)))
         .when(Boolean(d.webhook), (y) => y.child(chip("bolt", `A webhook hits · POST ${d.webhook}`, false))))))
       .when(!x && Boolean(d.note), (el) => el.child(section("LEFT OFF AT",
         div().px(12).py(9).rounded(8).bg(color + "10").border(1).border_color(color + "40").text_size(12.5).text_color(t.muted).child(d.note))))
-      .when(d.waiting > 0, (el) => el.child(text(`${d.waiting} message${d.waiting === 1 ? "" : "s"} waiting: waking up…`, t.working)))
+      .when(!x && d.waiting > 0, (el) => el.child(text(`${d.waiting} message${d.waiting === 1 ? "" : "s"} waiting: waking up…`, t.working)))
+      .when(Boolean(x) && d.waiting > 0, (el) => el.child(text(`${d.waiting} message${d.waiting === 1 ? "" : "s"} not taken by its tell command yet`, t.working)))
       .when(Boolean(this.error), (el) => el.child(text(this.error, t.blocked)))
       .when(!x, (el) => el.child(h_flex().gap(10)
-        .child(button("hire-wake", "Wake now", "⏎", true, (cx) => this.wake(cx)))
-        .child(button("hire-screen", "See its last screen", "h", false, () => this.screen())))
+        .child(button("hire-wake", "Just wake it", "", false, (cx) => this.wake(cx)))
+        .child(button("hire-screen", "See its last screen", "", false, () => this.screen())))
         .child(text("Asleep: no process, zero tokens. Its whole conversation comes back when it wakes.", t.dim, 11.5)))
       .when(Boolean(x), (el) => el.child(h_flex().gap(10)
-        .when(x.canStart && x.running !== true, (y) => y.child(button("hire-start", "Start", "⏎", true, (cx) => this.wake(cx))))
+        .when(x.canStart && x.running !== true, (y) => y.child(button("hire-start", "Start", x.canTell ? "" : "⏎", !x.canTell, (cx) => this.wake(cx))))
         .when(x.canStop && x.running !== false, (y) => y.child(button("hire-stop", "Stop", "s", false, (cx) => this.stop(cx))))
         .child(button("hire-history", "Read its conversation", "h", false, () => this.history())))
         .child(text("It runs in its own harness: Herdr shows it and never opens a second copy of it.", t.dim, 11.5)));

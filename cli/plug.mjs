@@ -4,11 +4,13 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as store from "./store.mjs";
+import * as LS from "./listens.mjs";
 import * as R from "./rules.mjs";
 import * as H from "./herdr.mjs";
 import * as RD from "./ready.mjs";
 import * as A from "./actions.mjs";
 import { Oops } from "./oops.mjs";
+import * as ID from "./identity.mjs";
 
 export class Busy extends Oops {} // exit 3: try again on the next pass
 
@@ -17,7 +19,7 @@ const GROUP_RE = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/;
 
 /** A Claude Code session becomes a hire, from outside it. With a live terminal it is awake there; without one it is
  * asleep (its next message wakes it). `plain`: resumed as itself, and messages typed in as they are. */
-export function adoptSession(sys, { name, session, dir, terminal, group, about, plain = false, flags = [], debounce, state, space, tab }) {
+export function adoptSession(sys, { name, session, dir, terminal, group, about, plain = false, flags = [], debounce, state, space, tab, relevo = false, why }) {
   if (!R.validName(name)) throw new Oops("hire: a name is lowercase letters, digits and dashes, starting with a letter");
   if (!SESSION_RE.test(session ?? "")) throw new Oops("hire: --session takes a Claude Code session id");
   const folder = path.resolve(dir || process.cwd());
@@ -30,18 +32,17 @@ export function adoptSession(sys, { name, session, dir, terminal, group, about, 
   const look = terminal ? RD.liveState(sys, terminal, session) : { state: "gone" };
   const place = terminal && look.state !== "gone" ? H.placeOf(sys, terminal) ?? {} : { space: space ?? undefined, tab: tab ?? undefined };
   const awake = !["gone", "shell"].includes(look.state);
-  const f = store.update((db) => {
-    if (db.hires[name]) throw new Oops(`hire: ${name} already exists`);
-    const taken = Object.values(db.hires).find((x) => x.session === session);
-    if (taken) throw new Oops(`hire: that session is already ${taken.name}`);
-    return (db.hires[name] = {
+  const d = ID.decide(sys, store.load(), { name, session, terminal, relevo, why }); // one name, one session (identity.mjs)
+  const { f, was } = store.update((db) => {
+    return ID.apply(db, d, {
       name, dir: folder, about: about || "", flags, session, state: awake ? "awake" : "asleep", created: new Date().toISOString(), alarms: [],
       terminal: look.state === "gone" ? null : terminal, space: place.space, tab: place.tab,
       ...(awake ? { wokeAt: new Date().toISOString() } : { sleptAt: new Date().toISOString() }),
       ...(plain ? { plain: true } : {}), ...(group ? { group } : {}), ...(debounce != null ? { debounce: Number(debounce) } : {}),
+      ...(place.spaceName ? { spaceName: place.spaceName } : {}),
     });
   });
-  if (f.terminal) sys.exec("hc", ["label", f.terminal, `hire.name=${name}`, `hire.session=${session}`]);
+  ID.after(sys, d, f, was, { why });
   A.faces(name);
   A.paintLive();
   A.ensureDaemon();
@@ -49,7 +50,7 @@ export function adoptSession(sys, { name, session, dir, terminal, group, about, 
 }
 
 /** Queue a message and return: the daemon delivers it. A repeated id adds nothing. → {id, queued, duplicate?, delivered?} */
-export function tellQueued(name, text, { from, id, env, urgent, hold } = {}) {
+export function tellQueued(name, text, { from, id, env, urgent, hold, after, listen } = {}) {
   if (!String(text ?? "").trim()) throw new Oops("hire: nothing to say");
   const db = store.load();
   if (!db.hires[name]) throw new Oops(`hire: nobody is called "${name}"`);
@@ -57,9 +58,23 @@ export function tellQueued(name, text, { from, id, env, urgent, hold } = {}) {
   const m = store.post(name, {
     from: from || A.me(db)?.name || process.env.USER || "someone", text, id,
     env: env && Object.keys(env).length ? env : undefined, urgent: urgent || undefined, hold: Number(hold) > 0 ? Number(hold) : undefined,
+    after: after || undefined, listen: listen || undefined,
   });
   A.ensureDaemon();
   return { id: m.id, queued: !m.delivered, ...(m.duplicate ? { duplicate: true } : {}), ...(m.delivered ? { delivered: m.delivered } : {}) };
+}
+
+/** `hire event --from WHO [--urgent] [--id] -- text`: a message from WHO goes to the hire of THIS box that listens
+ * to it; out of that listen's hours it waits in the queue for the opening, unless urgent. → {from, hire, listen, id,
+ * queued, after} | {from, listened: false, elsewhere: [{hire, host, id}]} (the layer relays it to that box). */
+export function event({ from, text, urgent = false, id, now = new Date() } = {}) {
+  const sender = String(from ?? "").trim();
+  if (!sender || !String(text ?? "").trim()) throw new Oops("hire event --from <who> [--urgent] [--id ID] -- <text…>");
+  const { here, elsewhere } = LS.ownerOf(sender, now);
+  if (!here) return { from: sender, listened: false, elsewhere };
+  const after = LS.heldUntil(here, now, urgent);
+  const r = tellQueued(here.hire, text, { from: sender, id, urgent, after, listen: here.id });
+  return { from: sender, hire: here.hire, listen: here.id, ...r, after: after ?? null };
 }
 
 /** Let go of a hire without touching its terminal, and hand back what it had not received yet. */
@@ -81,7 +96,8 @@ export function release(sys, name) {
 export const HIRE_KEYS = { idle_sleep: null, before_sleep: null, debounce: null, group: null, plain: null, about: null, dir: null };
 export const GLOBAL_KEYS = {
   place_cmd: null, sign: ["lang", "template", "wakes"], debounce_s: null, alarm_note: null, idle_sleep: null, before_sleep: null,
-  attend: null, limit_reply: null, machine_prefixes: null, notify_title: null, stuck_remind_min: null, repair: null,
+  attend: null, limit_reply: null, machine_prefixes: null, notify_title: null, stuck_remind_min: null, repair: null, face_cmd: null,
+  listens_file: null, after_write: null, machine: null, listen_days: null, wait_note: null,
 };
 
 /** "3" → 3, "true" → true, '{"lang":"es"}' → object, "" → delete, anything else → the string. */
@@ -126,7 +142,7 @@ const brief = ({ _file, text, env, ...m }) => ({ ...m, text: R.oneLine(text, 300
 
 /** One hire as `hire ls --json` gives it: the contract a layer reads. */
 export function lsView(f) {
-  const waiting = store.waiting(f.name);
+  const waiting = store.waiting(f.name, { all: true });
   const sent = store.sent(f.name).slice(-10);
   return {
     ...f,
@@ -134,6 +150,8 @@ export function lsView(f) {
     terminal: f.terminal ?? null, space: f.space ?? null, tab: f.tab ?? null, card: f.card ?? null,
     alarms: R.alarmsOf(f), why: f.why || "", note: f.note || "", sleptAt: f.sleptAt ?? null, wokeAt: f.wokeAt ?? null,
     lastError: f.lastError ?? null, stuck: f.stuck ?? null, opening: f.opening ?? null, flags: f.flags ?? [],
+    hold: f.hold ?? null, waits: (f.waits ?? []).map((w) => ({ for: w.for, kind: w.kind, terminal: w.terminal, why: w.why, since: w.since, until: w.until })),
+    listens: LS.open({ here: true }).filter((l) => l.hire === f.name).map((l) => LS.view(l)),
     waiting: waiting.length,
     messages: [...sent.map((m) => ({ ...brief(m), delivered: m.delivered })), ...waiting.map((m) => ({ ...brief(m), delivered: null }))],
   };

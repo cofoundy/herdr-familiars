@@ -146,7 +146,7 @@ export function post(name, msg) {
     fs.mkdirSync(dir, { recursive: true });
     const key = `${String(Date.now()).padStart(14, "0")}-${String(seq++).padStart(6, "0")}-${crypto.randomBytes(3).toString("hex")}`; // sorts in order
     const m = { id: msg.id != null ? String(msg.id) : key, at: new Date().toISOString(), from: msg.from || "someone", kind: msg.kind || "message", text: String(msg.text ?? "") };
-    for (const k of ["env", "urgent", "hold"]) if (msg[k] != null && msg[k] !== false) m[k] = msg[k];
+    for (const k of ["env", "urgent", "hold", "after", "listen"]) if (msg[k] != null && msg[k] !== false) m[k] = msg[k];
     if (m.text.length > LONG) {
       const file = path.join(letters, `${name}-${key}.txt`);
       writeAtomic(file, m.text);
@@ -157,8 +157,14 @@ export function post(name, msg) {
   });
 }
 
-export function waiting(name) {
-  return withLock(() => readDir(path.join(paths().inbox, name)));
+/** The messages on their way to a hire. One held for its listen's opening (`after`, `hire event` out of hours) is not
+ * on its way yet: it counts once its time comes, or as soon as anything else for that hire is (then it travels along,
+ * like the toolkit's pending messages that go in with the opening). `all`: every queued one, held or not. */
+export function waiting(name, { now = new Date(), all = false } = {}) {
+  const msgs = withLock(() => readDir(path.join(paths().inbox, name)));
+  if (all) return msgs;
+  const due = (m) => !m.after || Date.parse(m.after) <= +now;
+  return msgs.some(due) ? msgs : [];
 }
 
 /** Delivered messages of a hire, oldest first (the last KEEP_SENT). */
