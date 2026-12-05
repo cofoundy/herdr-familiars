@@ -6,7 +6,10 @@ import crypto from "node:crypto";
 import * as store from "./store.mjs";
 import * as R from "./rules.mjs";
 import * as A from "./actions.mjs";
+import * as Sleep from "./sleep.mjs";
 import { realSys } from "./herdr.mjs";
+import * as S from "./service.mjs";
+import { repair } from "./repair.mjs";
 import * as P from "./plug.mjs";
 
 const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asleep until there's work
@@ -29,9 +32,14 @@ const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asl
   hire release <name> [--json]          let it go without touching its terminal; prints what it had queued
   hire forget <name>                    remove it (its conversation stays in Claude Code)
   hire screen <name>                    its last screen before it fell asleep
+  hire history <name> [--turns N] [--full] [--json]
+                                        its last turns, read from its Claude Code conversation
   hire webhook on [--port N] [--host H] | off   let anything POST /tell/<name>
   hire setup                            install the card into Herdr and the hire command
-  hire daemon status|stop               the small process that rings alarms and puts hires to sleep
+  hire daemon status|stop [--json]      the small process that rings alarms and puts hires to sleep
+  hire daemon on [--dry-run] | off      run it as a user service (launchd, systemd, Task Scheduler): it starts
+                                        at login, so alarms ring after a restart without opening Claude Code
+  hire repair [--cards]                 put hires back in their own space now (--cards: reopen lost cards)
   (hire new <name> … works too)
 `;
 
@@ -83,13 +91,17 @@ function webhookUrl() {
   return w ? `http://${w.host === "0.0.0.0" ? "<this machine>" : w.host || "127.0.0.1"}:${w.port}` : null;
 }
 
-async function daemonRun() {
+async function daemonRun({ service = false } = {}) {
   const sys = realSys;
   const { pid } = store.paths();
   const other = A.daemonPid();
-  if (other && other !== process.pid) { console.log(`daemon already running (${other})`); return; }
+  if (other && other !== process.pid) {
+    if (!service) { console.log(`daemon already running (${other})`); return; }
+    try { process.kill(other, "SIGTERM"); } catch { /* gone */ } // the service takes over from an on-demand daemon
+    for (let i = 0; i < 30 && A.daemonPid() === other; i++) await new Promise((r) => setTimeout(r, 100));
+  }
   store.writeAtomic(pid, String(process.pid));
-  A.log(`daemon ${process.pid} up`);
+  A.log(`daemon ${process.pid} up${service ? " (service)" : ""}`);
   const w = store.config().webhook;
   let server = null;
   if (w?.port && w?.token) {
@@ -97,19 +109,23 @@ async function daemonRun() {
     server.on("error", (e) => A.log(`webhook: ${e.message}`));
     server.listen(Number(w.port), w.host || "127.0.0.1", () => A.log(`webhook on ${w.host || "127.0.0.1"}:${w.port}`));
   }
-  const bye = () => { try { if (fs.readFileSync(pid, "utf8").trim() === String(process.pid)) fs.rmSync(pid, { force: true }); } catch { /* */ } process.exit(0); };
-  process.on("SIGTERM", bye);
-  process.on("SIGINT", bye);
+  const bye = (code = 0) => { try { if (fs.readFileSync(pid, "utf8").trim() === String(process.pid)) fs.rmSync(pid, { force: true }); } catch { /* */ } process.exit(code); };
+  process.on("SIGTERM", () => bye());
+  process.on("SIGINT", () => bye());
+  const guard = S.diskGuard({ notify: (t) => S.notify(sys, t), log: A.log });
+  const state = {}, version = A.version(), started = Date.now();
   let empty = 0;
   for (;;) {
     try {
       if (fs.readFileSync(pid, "utf8").trim() !== String(process.pid)) break; // another daemon took over
-    } catch { break; }
+    } catch (e) { if (!S.noSpace(e)) break; }
     const db = store.load();
     const n = Object.keys(db.hires).length;
     empty = n ? 0 : empty + 1;
-    if (empty > 150 && !server) break; // nobody to look after for 5 minutes
-    if (n) for (const l of A.tick(sys)) A.log(l);
+    if (S.idleExit({ empty, server, service })) break; // nobody to look after for 5 minutes
+    for (const l of S.pass({ tick: () => (n ? A.tick(sys) : []), repair: () => (n ? repair(sys) : []), guard, service, state })) A.log(l);
+    // the service runs the CLI from where it is installed: a new version on disk means leave and be started again
+    if (service && Date.now() - (state.versionAt ?? started) > 60_000 && (state.versionAt = Date.now()) && A.version() !== version) { A.log(`daemon ${process.pid}: version ${A.version()} on disk, restarting`); bye(75); }
     const busy = Object.values(db.hires).some((f) => f.state === "falling") || Object.keys(db.hires).some((k) => store.waiting(k).length);
     await new Promise((r) => setTimeout(r, busy ? 1000 : 2000));
   }
@@ -215,7 +231,7 @@ async function main(argv) {
       const f = store.load().hires[pos[0]];
       if (!f) { console.log(JSON.stringify({ missing: true, name: pos[0] })); return 0; }
       A.ensureDaemon();
-      console.log(JSON.stringify(R.cardView(f, { face: A.faces(f.name).asleepRel, scene: A.scenes(f.name, f.about), waiting: store.waiting(f.name).length, webhook: webhookUrl() })));
+      console.log(JSON.stringify(Sleep.withCardLines(R.cardView(f, { face: A.faces(f.name).asleepRel, scene: A.scenes(f.name, f.about), waiting: store.waiting(f.name).length, webhook: webhookUrl() }), f.name)));
       return 0;
     }
     case "roster": { // read by the sidebar mod
@@ -234,6 +250,7 @@ async function main(argv) {
       process.stdout.write(fs.readFileSync(file, "utf8"));
       return 0;
     }
+    case "history": return Sleep.historyCmd(pos, opt);
     case "adopt": {
       if (!pos[0]) throw new A.Oops("hire adopt <name> [--about \"...\"]   (from outside: --session ID --dir D)");
       if (opt.session !== undefined) {
@@ -298,11 +315,40 @@ async function main(argv) {
       return 0;
     }
     case "daemon": {
-      if (pos[0] === "run") { await daemonRun(); return 0; }
-      if (pos[0] === "stop") { const p = A.stopDaemon(); console.log(p ? `stopped ${p}` : "not running"); return 0; }
-      if (pos[0] === "tick") { for (const l of A.tick(sys)) console.log(l); return 0; }
+      if (pos[0] === "run") { await daemonRun({ service: Boolean(opt.service) }); return 0; }
+      if (pos[0] === "stop") {
+        const p = A.stopDaemon();
+        console.log(p ? `stopped ${p}` : "not running");
+        if (p && S.installed()) console.log("(the service starts it again: hire daemon off stops it for good)");
+        return 0;
+      }
+      if (pos[0] === "tick") { for (const l of [...A.tick(sys), ...repair(sys)]) console.log(l); return 0; }
+      if (pos[0] === "on") {
+        const ref = { node: A.nodePath(), cli: A.CLI };
+        if (opt["dry-run"] || opt.dry) { const r = S.on(sys, { ...ref, dry: true }); console.log(`${r.kind} → ${r.file}\n\n${r.text}`); return 0; }
+        A.stopDaemon(); // the service's daemon takes its place
+        const r = S.on(sys, ref);
+        console.log(`daemon on as a ${r.kind} service and beating (${r.file}); log ${store.paths().log}`);
+        return 0;
+      }
+      if (pos[0] === "off") {
+        const r = S.off(sys);
+        console.log(r.was ? `service off (${r.file} removed); the daemon goes back to starting on demand` : "the service wasn't on");
+        return 0;
+      }
       const p = A.daemonPid() ?? A.ensureDaemon();
-      console.log(`daemon running (pid ${p}) · log ${store.paths().log}`);
+      const b = S.readBeat();
+      const age = b ? Math.round((Date.now() - Date.parse(b.at)) / 1000) : null;
+      const svc = { kind: S.kind(), file: S.serviceFile(), on: S.installed() };
+      if (opt.json) { console.log(JSON.stringify({ pid: p, alive: S.alive(), beat: b, beatAgeS: age, service: svc, log: store.paths().log }, null, 2)); return 0; }
+      console.log(p ? `daemon running (pid ${p}) · log ${store.paths().log}` : `daemon not running · log ${store.paths().log}`);
+      console.log(svc.on ? `service: on (${svc.kind} · ${svc.file})` : "service: off (hire daemon on keeps it running after a restart)");
+      if (age != null) console.log(`heartbeat: ${age} s ago${S.alive() ? "" : " (stale)"}`);
+      return 0;
+    }
+    case "repair": {
+      const lines = repair(sys, { cards: Boolean(opt.cards) });
+      console.log(lines.length ? lines.join("\n") : "nothing to repair");
       return 0;
     }
     default:
@@ -314,6 +360,6 @@ async function main(argv) {
 }
 
 main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => {
-  if (e instanceof A.Oops) { console.error(e.message); process.exitCode = 1; }
+  if (e instanceof A.Oops || e instanceof S.Failed) { console.error(e.message); process.exitCode = 1; }
   else { console.error(e?.stack ?? e); process.exitCode = 1; }
 });
