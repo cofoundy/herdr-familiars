@@ -78,12 +78,12 @@ export function repair(sys, { cards = false } = {}) {
       } else if (f.state === "stopped" && where && st === "shell") {
         // 3. a hire asleep leaves no shell: the one its Claude left (exited, or revived after a restart) shows its card
         if (A.doSleep(sys, f.name)) out.push(`${f.name}: its Claude ended and left a shell; its tab shows its card`);
-      } else if (cards && f.state === "asleep" && !(f.card?.tab && spaces.some((s) => (s.tabs ?? []).some((t) => t.id === f.card.tab)))) {
+      } else if (cards && (f.state === "asleep" || f.external) && !(f.card?.tab && spaces.some((s) => (s.tabs ?? []).some((t) => t.id === f.card.tab)))) {
         // 4. by hand: the card of a sleeping hire whose tab is gone opens in a tab of its space
         const space = f.space && spaces.some((s) => s.id === f.space) ? f.space : undefined;
         const r = H.appDo(sys, "tab.new", { mod: A.CARD_MOD, props: { name: f.name }, name: `💤 ${f.name}`, space });
         if (!r.data?.pane) { out.push(`${f.name}: couldn't open its card (${r.err || "no pane"})`); continue; }
-        store.update((d) => { const x = d.hires[f.name]; if (x?.state === "asleep") Object.assign(x, { card: { pane: r.data.pane, tab: r.data.tab ?? null }, tab: r.data.tab ?? x.tab, space: space ?? x.space }); });
+        store.update((d) => { const x = d.hires[f.name]; if (x?.state === "asleep" || x?.external) Object.assign(x, { card: { pane: r.data.pane, tab: r.data.tab ?? null }, tab: r.data.tab ?? x.tab, space: space ?? x.space }); });
         out.push(`${f.name}: its card is open again${space ? "" : " (in the selected space: its own is gone)"}`);
       }
     } catch (e) {

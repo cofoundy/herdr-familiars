@@ -151,8 +151,7 @@ export function claudeProjects() {
   return path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "projects");
 }
 
-function transcriptOf(session) {
-  const root = claudeProjects();
+function transcriptOf(session, root = claudeProjects()) {
   let best = null;
   let dirs = [];
   try { dirs = fs.readdirSync(root); } catch { return null; }
@@ -183,8 +182,8 @@ function readTail(file, size, len) {
 /** The last `n` turns with text (no tools, no meta, no <tags>), oldest first. `width` cuts each one; 0 keeps it whole.
  * Reads the end of the file, and more of it while it has fewer than `n` turns: a fresh session can open with
  * hundreds of KB of context before its first prompt (measured 2026-12-04: 638 KB for a two-line conversation). */
-export function lastTurns(session, { n = 6, tail = 524_288, width = 400, most = 16 * 1024 * 1024 } = {}) {
-  const file = session && transcriptOf(session);
+export function lastTurns(session, { n = 6, tail = 524_288, width = 400, most = 16 * 1024 * 1024, config = null } = {}) {
+  const file = session && transcriptOf(session, config ? path.join(config, "projects") : undefined);
   if (!file) return [];
   let size;
   try { size = fs.statSync(file).size; } catch { return []; }
@@ -218,9 +217,10 @@ export function historyCmd(pos, opt) {
   const f = store.load().hires[pos[0]];
   if (!f) { console.error(pos[0] ? `hire: nobody is called "${pos[0]}"` : "hire history <name> [--turns N] [--full] [--json]"); return 1; }
   const n = Math.max(1, Number(opt.turns) || 6);
-  const turns = lastTurns(f.session, { n, width: opt.full ? 0 : 400 });
+  const config = f.external?.config ?? null; // an external hire may keep its conversation in its own Claude config
+  const turns = lastTurns(f.session, { n, width: opt.full ? 0 : 400, config });
   if (opt.json) { console.log(JSON.stringify({ name: f.name, session: f.session, turns })); return 0; }
-  if (!turns.length) { console.log(`${f.name}: no conversation found for session ${f.session} in ${claudeProjects()}`); return 0; }
+  if (!turns.length) { console.log(`${f.name}: no conversation found for session ${f.session} in ${config ? path.join(config, "projects") : claudeProjects()}`); return 0; }
   console.log(renderTurns(turns));
   return 0;
 }
