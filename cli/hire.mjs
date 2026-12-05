@@ -355,7 +355,8 @@ async function main(argv) {
     case "hook": { // Claude Code SessionStart: keep the card current and the daemon alive; never fails, prints nothing
       try {
         const inst = A.installedVersion();
-        if (!inst || inst.version !== A.version() || inst.cli !== A.CLI) { A.setup(sys, { quiet: true }); A.paintLive(); } // a new version may draw new faces
+        // a new version may draw new faces; a reinstall may have removed the mods or the command
+        if (!inst || inst.version !== A.version() || inst.cli !== A.CLI || !A.setupIntact()) { A.setup(sys, { quiet: true }); A.paintLive(); }
         if (Object.keys(store.load().hires).length || attention.wanted()) A.ensureDaemon();
       } catch (e) { A.log(`hook: ${e.message}`); }
       return 0;
