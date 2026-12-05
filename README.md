@@ -5,42 +5,35 @@
 
 # herdr-hires
 
-**ChatGPT has Dots. Grok has Bots. Claude Code now has Hires: workers with a name, a face and a desk in Herdr, asleep until there's work.**
+**Build your Claude Code team like a company, and run it from a list.** Each hire has a name, a job and its own memory. Between jobs it sleeps and spends nothing; when its people, its alarm or its event call, it wakes up and gets to work.
 
-A hire is a Claude Code session with a name and a job, working in its own [Herdr](https://herdr.dev) space. When it's done, it falls asleep: its process ends, so it holds no memory and spends no tokens. When someone calls its name, its alarm rings or a webhook arrives, it wakes up in its own tab, with its whole conversation, and gets to work.
+A hire is a Claude Code session working in its own [Herdr](https://herdr.dev) space. When it's done, it falls asleep: its process ends, so it holds no memory and spends no tokens. When someone writes to it, its alarm rings or a webhook arrives, it wakes up in its own tab, with its whole conversation, and picks up where it left off.
 
-<sub>Built by <a href="https://cofoundy.dev/?utm_source=github&utm_medium=readme&utm_campaign=herdr-hires">Cofoundy</a>, the agency that open-sources its own tools.</sub>
+<sub>Built by <a href="https://cofoundy.dev/?utm_source=github&utm_medium=readme&utm_campaign=herdr-hires">Cofoundy</a>, the agency that runs on its own agents and open-sources the tools.</sub>
 
 <!-- VIDEO -->
 
-![scout is asleep; hire tell scout wakes it in its own tab, it finds the answer in the code, replies and falls back asleep](assets/demo.gif)
+![The Hires list in Herdr's sidebar: you write to scout from its room, it wakes, answers in its tab and falls back asleep](assets/demo.gif)
 
 ## What it looks like
 
-```text
-$ hire scout --about "Watches CI on main and fixes what breaks"
-scout is hired, in a space of its own. It will say hello, then fall asleep.
+**The Hires list** sits in Herdr's sidebar, above the agents. One card per hire: its face, whether it's asleep, on the clock or needs you, and when its next alarm rings. When a hire woke while you were away, its card says so ("Woke 3:12 · CI pinged it") and shows where it left off. Click a card to open its tab.
 
-  scout ▸ Hi, I'm scout. I watch CI on main and fix what breaks. Going to sleep until someone needs me.
-  (scout's tab turns into a card: 💤 asleep · wakes when someone writes to it)
+**+ Hire** at the top of the list: a name and what it does. It starts in the folder you're looking at, says hello and goes to sleep.
 
-$ hire tell scout "CI is red on main: https://github.com/you/app/actions/runs/123"
-scout woke up with your message
+**Its room.** Asleep, a hire's tab becomes its room at night: the hire dozing on its rug, with who it is, what it's waiting for, what wakes it and where it left off. Write to it there and press Enter: it wakes with your message and answers right in that tab.
 
-  scout ▸ The failing test is the date parser: it assumes UTC. Fixed it in #48. Going back to sleep.
-```
+**Hires talk to each other.** A hire can wake another by name and hand it work; the message arrives signed with the sender's name. Your PM hire can ask your codebase hire where something lives without you in the middle.
 
-Asleep, its tab becomes its room at night: the hire dozing on its rug, with who it is, what it's waiting for, what wakes it and where it left off. Press Enter there and it wakes up by hand.
-
-The sidebar gets a **Hires** list above Herdr's agents list: one card per hire with its face, whether it's asleep, on the clock or needs you, and when its next alarm rings. Click one to open its tab. `setup` adds the list to your own layouts once; `hire sidebar off` takes it away. Herdr's shipped layouts take no new blocks, so on `main` run `herdr-app do layout.clone --name main` first, then `hire sidebar`.
+`setup` adds the list to your own layouts once; `hire sidebar off` takes it away. Herdr's shipped layouts take no new blocks, so on `main` run `herdr-app do layout.clone --name main` first, then `hire sidebar`.
 
 ## Made for
 
-🔁 **The agent you keep around.** The one that knows your client's repo, watches CI, reviews PRs or writes the weekly report. It keeps its context for weeks and costs nothing between jobs.
+🏢 **A team with roles.** The one that knows your client's repo, the one that watches deploys, the one that writes the weekly report. Each keeps its context for weeks and costs nothing between jobs.
 
 ⏰ **Waiting without babysitting.** "Check the deploy in 30 minutes." "Ping me at 9 with what broke overnight." The hire sets its own alarm, sleeps, and comes back on time.
 
-🤝 **Agents that hand work to each other.** Inside a hire, `hire tell reviewer "PR #48 is ready"` wakes the reviewer. The message arrives signed with the sender's name.
+🤝 **Roles that hand work to each other.** A hire wakes another by name (`hire tell reviewer "PR #48 is ready"` from inside it) and the message arrives signed.
 
 🪝 **Anything that can POST.** CI, a cron job, a form, your phone's shortcuts: one HTTP call wakes a hire with the payload as its first prompt.
 
@@ -53,11 +46,7 @@ claude plugin marketplace add cofoundy/herdr-hires
 claude plugin install herdr-hires@herdr-hires
 ```
 
-Then start Claude Code once inside Herdr: the plugin installs its card into Herdr and puts the `hire` command in `~/.local/bin`. Make your first one from any terminal, or just ask Claude: *"make me a hire called scout that watches CI on main"*.
-
-```sh
-hire scout --dir ~/code/app --about "Watches CI on main and fixes what breaks"
-```
+Then start Claude Code once inside Herdr: the plugin installs the Hires list and the room into Herdr, and puts the `hire` command in `~/.local/bin`. Make your first hire with **+ Hire** in the sidebar, or just ask Claude: *"make me a hire called scout that knows this repo"*.
 
 The first time a hire starts in a folder Claude Code hasn't seen, it asks whether you trust it: answer in the hire's tab.
 
@@ -84,7 +73,11 @@ hire ls                                  who exists, awake or asleep, what they 
 hire adopt <name> [--about "..."]        turn the Claude Code session you're in into a hire
 hire webhook on [--port 7717]            let anything POST /tell/<name>
 hire forget <name>                       remove it (its conversation stays in Claude Code)
+hire you [name]                          the name your messages carry (default: your login)
+hire sidebar [off]                       the Hires list in Herdr's sidebar
 ```
+
+Everything the list and the room do goes through these commands, so a script or another agent can do it too.
 
 Hires learn all of this from their system prompt and the plugin's `sleep` skill, so you rarely type `hire sleep` yourself: a hire puts itself to sleep when it's waiting, and writes the note its future self reads on waking.
 
@@ -125,8 +118,8 @@ Herdr mods and Claude Code plugins are trusted code, so here is all of it:
 - **Runs** `hc` (ls, get, run, send, read, kill, rm, label) and `herdr-app` (ls, check, and the `pane.split`, `pane.close`, `pane.rename`, `tab.rename`, `space.rename`, `space.select` and `tab.select` commands), and `claude` in the hires' own terminals.
 - **A small daemon** (`hire daemon status`): one Node process that rings alarms, puts a hire to sleep when its turn ends and delivers messages that waited. It starts on demand with any `hire` command, a sleeping hire's card, or a Claude Code session start, and exits five minutes after the last hire is gone. With the webhook on, it also listens on its port.
 - **Writes** its store in `~/.local/state/herdr-hires/` (the hires, waiting messages, last screens, a log), the card and the sidebar list in `~/.config/herdr-app/mods/hire-card/` and `hire-roster/`, a `hires` block in your own layouts (`hire sidebar off` removes it), faces and rooms in `~/.config/herdr-app/data/hires/`, `~/.local/bin/hire`, and, if herdr-spacebar is installed, its own entries in spacebar's `live.json`.
-- **Saves** a hire's last screen when it falls asleep (`hire screen <name>`, or `h` on its card), in that same store.
-- **Sends** nothing anywhere: no network calls, no telemetry. The webhook only listens.
+- **Saves** a hire's last screen when it falls asleep (`hire screen <name>`, or *See its last screen* on its card), in that same store, and what woke it last, for the list's "while you were away" line.
+- **Sends** nothing anywhere: no network calls, no telemetry. The webhook only listens. What you type in a room goes to that hire only, through `hire tell`.
 
 ## Limits
 

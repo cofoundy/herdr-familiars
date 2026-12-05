@@ -118,6 +118,7 @@ test("an alarm rings: a sleeping hire wakes with it", () => {
   A.tick(h.sys, new Date(Date.now() + 62e3));
   assert.equal(get("clock").state, "awake");
   assert.match(h.sent.at(-1)[1], /^⏰ alarm: nothing yet/);
+  assert.equal(get("clock").lastWake.kind, "alarm", "the sidebar can say its alarm woke it");
   A.forget(h.sys, "clock");
 });
 
