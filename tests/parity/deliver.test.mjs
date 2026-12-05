@@ -136,3 +136,24 @@ test("hc send fails: not delivered, the message stays queued and goes on the nex
   assert.match(h.sent.at(-1)[1], /must not be lost/);
   A.forget(h.sys, "d7");
 });
+
+test("a burst longer than one delivery is never cut: the first ones go now, the rest in the next one", () => {
+  const h = herdrPlus();
+  const f = A.create(h.sys, { name: "d9", dir: root });
+  h.terminals[f.terminal].status = "working";
+  const big = (c) => c.repeat(1400);
+  for (const c of ["a", "b", "c", "d"]) P.tellQueued("d9", big(c), { from: "x" });
+  h.idle(f.terminal);
+  A.tick(h.sys);
+  const first = h.sent.at(-1)[1];
+  assert.ok(first.length <= 4000 && !first.endsWith("…"), "nothing cut");
+  assert.ok(first.includes(big("a")) && first.includes(big("b")) && !first.includes(big("d")));
+  assert.equal(store.waiting("d9").length, 2, "what didn't fit is still waiting");
+  h.idle(f.terminal);
+  A.tick(h.sys);
+  h.idle(f.terminal);
+  A.tick(h.sys);
+  assert.equal(store.waiting("d9").length, 0);
+  assert.ok(h.sent.some(([, t]) => t.includes(big("d"))));
+  A.forget(h.sys, "d9");
+});

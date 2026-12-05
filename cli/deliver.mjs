@@ -22,21 +22,26 @@ export function debounceOf(f, cfg = store.config()) {
 
 /** What is typed into the hire. A plain hire gets the texts as they are (its layer wrote them); a hire gets letters
  * signed with who sent them and, on a wake, why it slept and where it left off. */
-export function compose(f, msgs, { wake = false, now = new Date(), cfg = store.config() } = {}) {
+export const MAX_TYPED = 4000; // one delivery types this much at most; what doesn't fit goes in the next one
+
+export function compose(f, msgs, { wake = false, now = new Date(), cfg = store.config(), max = MAX_TYPED } = {}) {
   const note = msgs.some((m) => m.kind === "alarm") ? AL.stillSet(f, { now, cfg, plain: f.plain }) : "";
   if (f.plain) {
     const parts = [];
     if (wake && f.note) parts.push(R.oneLine(f.note, 1200));
     for (const m of msgs) parts.push(`${R.oneLine(m.text)}${m.file ? ` (full text: ${m.file})` : ""}`);
     if (note) parts.push(note);
-    return R.oneLine(parts.join("\n"), 4000);
+    return R.oneLine(parts.join("\n"), max);
   }
   const text = wake ? R.wakePrompt(f, msgs) : msgs.map(R.letter).join("\n");
-  return R.oneLine([text, note].filter(Boolean).join(" "), 4000);
+  return R.oneLine([text, note].filter(Boolean).join(" "), max);
 }
 
 /** Type the messages into the hire's terminal. → true if they arrived (then they move to sent/ with where they went) */
-export function deliverNow(sys, f, msgs, { wake = false, reported = true, turn = null, now = new Date() } = {}) {
+export function deliverNow(sys, f, all, { wake = false, reported = true, turn = null, now = new Date() } = {}) {
+  // a burst longer than one delivery is never cut and marked delivered: the first ones go now, the rest stay waiting
+  let msgs = all;
+  while (msgs.length > 1 && compose(f, msgs, { wake, now, max: Infinity }).length > MAX_TYPED) msgs = msgs.slice(0, -1);
   const text = compose(f, msgs, { wake, now });
   if (text) {
     const screen = RD.readScreen(sys, f.terminal);
