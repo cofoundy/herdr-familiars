@@ -11,13 +11,18 @@ import { scene } from "./scene.mjs";
 import * as H from "./herdr.mjs";
 import * as attention from "./attention.mjs";
 import * as S from "./sleep.mjs";
+import * as W from "./wake.mjs";
+import * as D from "./deliver.mjs";
+import * as AL from "./alarms.mjs";
+import * as SG from "./sign.mjs";
 
 export const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "hire.mjs");
 export const CARD_MOD = "hire-card";
 export const ROSTER_MOD = "hire-roster";
 const SHIM = path.join(os.homedir(), ".local", "bin", "hire");
 
-export class Oops extends Error {}
+export { Oops } from "./oops.mjs";
+import { Oops } from "./oops.mjs";
 
 export function log(line) {
   try {
@@ -232,36 +237,12 @@ export function tell(sys, name, text, { from, kind = "message" } = {}) {
 }
 
 /** Get the waiting messages to a hire now if it can take them: deliver, wake, or leave them for the daemon. */
-export function reach(sys, name) {
-  const db = store.load();
-  const f = need(db, name);
-  const msgs = store.waiting(name);
-  if (!msgs.length) return { name, did: "nothing" };
-  const ls = H.hcLs(sys);
-  let st = f.terminal && ls ? R.terminalState(ls[f.terminal]) : "gone";
-  if (st === "blocked" && attention.yieldMark(sys, f.terminal)) st = "idle"; // only the "needs you" mark: it steps aside
-  const stale = f.state === "waking" && Date.now() - Date.parse(f.wakingSince ?? 0) >= WAKING_S * 1000;
-  if (f.state === "waking" && !stale) return { name, did: "queued", state: "waking" };
-  if (stale || f.state === "asleep" || f.state === "stopped" || (ls && (st === "gone" || st === "shell"))) {
-    if (!claimWake(name)) return { name, did: "queued", state: "waking" };
-    const t = wake(sys, name, { claimed: true });
-    return { name, did: "woke", terminal: t };
-  }
-  if (f.state === "falling") store.update((d) => { d.hires[name].state = "awake"; }); // a message cancels the nap
-  if (st === "idle") {
-    deliver(sys, f, msgs);
-    return { name, did: "delivered", terminal: f.terminal };
-  }
-  return { name, did: "queued", state: st };
+export function reach(sys, name, now = new Date()) {
+  return D.reachHire(sys, name, now);
 }
 
 export function deliver(sys, f, msgs) {
-  const text = R.oneLine(msgs.map(R.letter).join("\n"), 4000);
-  const r = sys.exec("hc", ["send", f.terminal, text], { timeout: 90_000 });
-  if (r.code !== 0) { log(`${f.name}: hc send failed: ${r.stderr.trim()}`); return false; }
-  store.done(msgs);
-  log(`${f.name}: delivered ${msgs.length} message(s)`);
-  return true;
+  return D.deliverNow(sys, f, msgs);
 }
 
 export function alarm(name, at, text) {
@@ -274,7 +255,7 @@ export function alarm(name, at, text) {
 }
 
 // ── sleep ──
-export function sleepRequest(sys, { why, note, until }) {
+export function sleepRequest(sys, { why, note, until, now = false }) {
   const db = store.load();
   const f = me(db);
   if (!f) throw new Oops("hire: this session isn't a hire. Make it one first: hire adopt <name> --about \"...\"");
@@ -284,7 +265,7 @@ export function sleepRequest(sys, { why, note, until }) {
   const ls = H.hcLs(sys);
   const a = until ? alarm(f.name, until, why || "wake up") : null;
   store.update((d) => Object.assign(d.hires[f.name], {
-    state: "falling", why: why || "", note: note || "", terminal: t, sleepAsked: new Date().toISOString(), sleepTurn: ls?.[t]?.turn ?? null, idleSeen: 0,
+    state: "falling", why: why || "", note: note || "", terminal: t, sleepAsked: new Date().toISOString(), sleepTurn: ls?.[t]?.turn ?? null, idleSeen: 0, sleepNow: Boolean(now),
   }));
   paintLive();
   ensureDaemon();
@@ -311,9 +292,10 @@ export function doSleep(sys, name) {
     return null;
   }
   H.killTerminal(sys, f.terminal);
-  rename(sys, "tab", place.tab, `💤 ${name}`);
+  const sign = SG.signFor(f, { cfg: store.config().sign, current: H.tabName(sys, place.tab) ?? "" });
+  rename(sys, "tab", place.tab, sign);
   store.update((d) => Object.assign(d.hires[name], {
-    state: "asleep", card: { pane: cardPane, tab: place.tab }, space: place.space, tab: place.tab, terminal: null, sleptAt: new Date().toISOString(), lastError: null,
+    state: "asleep", card: { pane: cardPane, tab: place.tab }, space: place.space, tab: place.tab, terminal: null, sleptAt: new Date().toISOString(), lastError: null, sign, sleepNow: false,
   }));
   paintLive();
   log(`${name}: asleep, card ${cardPane}`);
@@ -321,14 +303,15 @@ export function doSleep(sys, name) {
 }
 
 // ── wake ──
-const WAKING_S = 90; // a wake that hasn't finished in this long crashed: someone else may try
+export const WAKING_S = 90; // a claimed wake with no terminal yet after this long crashed: someone else may try
 
 /** Only one process wakes a hire: the one that turns it to "waking" under the lock. → true if it's us */
 export function claimWake(name, now = Date.now()) {
   return store.update((d) => {
     const f = d.hires[name];
     if (!f) return false;
-    if (f.state === "waking" && now - Date.parse(f.wakingSince ?? 0) < WAKING_S * 1000) return false;
+    if (f.state === "waking" && f.opening && !f.opening.failed) return false; // opening: the daemon's opening step owns it
+    if (f.state === "waking" && !f.opening && now - Date.parse(f.wakingSince ?? 0) < WAKING_S * 1000) return false;
     f.prevState = f.state === "waking" ? f.prevState : f.state;
     f.state = "waking";
     f.wakingSince = new Date(now).toISOString();
@@ -347,39 +330,7 @@ export function wake(sys, name, { claimed = false } = {}) {
 }
 
 function wakeNow(sys, name) {
-  const f = need(store.load(), name);
-  const letters = store.waiting(name);
-  const argv = H.claudeArgv(f, { resume: true, prompt: R.wakePrompt(f, letters), system: R.identityPrompt(f, cliRef()) });
-  let t = null, tab = f.tab, space = f.space;
-  if (f.card?.pane) {
-    const r = H.appDo(sys, "pane.split", { pane: f.card.pane, direction: "right", argv });
-    t = r.data?.terminal ?? null;
-    if (t) H.appDo(sys, "pane.close", { pane: f.card.pane });
-  }
-  if (!t && f.terminal) { // Claude exited and left its shell: the new one takes its place
-    const place = H.placeOf(sys, f.terminal);
-    if (place) {
-      t = H.appDo(sys, "pane.split", { pane: place.pane, direction: "right", argv }).data?.terminal ?? null;
-      if (t) { H.killTerminal(sys, f.terminal); tab = place.tab; space = place.space; }
-    }
-  }
-  if (!t) { // its tab is gone: a new tab in its space, or a new space
-    const keep = space && H.spaceExists(sys, space);
-    space = keep ? space : H.newId("sp");
-    tab = H.newId("tb");
-    t = H.runInTab(sys, f, argv, { space, tab });
-    if (!t) throw new Oops(`hire: couldn't wake ${name} (Herdr didn't start the terminal)`);
-    H.waitForTab(sys, tab);
-    if (!keep) rename(sys, "space", space, name);
-  } else {
-    sys.exec("hc", ["label", t, `hire.name=${name}`]);
-  }
-  rename(sys, "tab", tab, name);
-  store.done(letters);
-  store.update((d) => Object.assign(d.hires[name], { state: "awake", terminal: t, card: null, tab, space, wokeAt: new Date().toISOString(), why: "", lastNote: f.note || "", note: "" }));
-  paintLive();
-  log(`${name}: awake in ${t} (${letters.length} message(s))`);
-  return t;
+  return W.wakeHire(sys, name);
 }
 
 export function forget(sys, name) {
@@ -410,14 +361,12 @@ export function tick(sys, now = new Date()) {
   for (const f0 of Object.values(db.hires)) {
     const name = f0.name;
     try {
-      const { due, later } = R.splitDue(f0, now);
-      if (due.length) {
-        for (const a of due) store.post(name, { from: "alarm", kind: "alarm", text: a.text });
-        store.update((d) => { if (d.hires[name]) d.hires[name].alarms = later; });
-        out.push(`${name}: ${due.length} alarm(s)`);
-      }
+      const due = AL.ringDue(name, now); // only the due ids, under the lock: one set during this pass stays (#423)
+      if (due.length) out.push(`${name}: ${due.length} alarm(s)`);
       const f = store.load().hires[name];
       if (!f) continue;
+      if (f.state === "waking" && f.opening) { out.push(...W.openingStep(sys, name, now)); continue; }
+      SG.showSign(sys, f, now);
       const entry = f.terminal ? ls[f.terminal] : null;
       const st = f.terminal ? R.terminalState(entry) : "gone";
       if (f.state === "falling") {
@@ -426,9 +375,10 @@ export function tick(sys, now = new Date()) {
           out.push(`${name}: someone wrote to it, no nap`);
         } else if (st === "idle") {
           const seen = (f.idleSeen ?? 0) + 1;
-          const kids = seen >= 2 ? S.holdForKids(name, f, ls) : null; // its own agents still working: not yet
+          const need = f.sleepNow ? 1 : 2; // sleep --now: at the first idle
+          const kids = seen >= need ? S.holdForKids(name, f, ls) : null; // its own agents still working: not yet
           if (kids !== null) { if (kids) out.push(kids); }
-          else if (seen >= 2) { doSleep(sys, name); out.push(`${name}: asleep`); }
+          else if (seen >= need) { doSleep(sys, name); out.push(`${name}: asleep`); }
           else store.update((d) => { d.hires[name].idleSeen = seen; });
         } else if (st === "gone" || st === "shell") {
           doSleep(sys, name); out.push(`${name}: asleep (its Claude had ended)`);
@@ -440,7 +390,7 @@ export function tick(sys, now = new Date()) {
       const z = S.idleStep(sys, name, { entry, ls, now, doSleep });
       if (z) out.push(z);
       if (store.waiting(name).length) {
-        const r = reach(sys, name);
+        const r = reach(sys, name, now);
         if (r.did !== "queued" && r.did !== "nothing") out.push(`${name}: ${r.did}`);
       }
     } catch (e) {

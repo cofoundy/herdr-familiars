@@ -11,18 +11,29 @@ import * as Sleep from "./sleep.mjs";
 import { realSys } from "./herdr.mjs";
 import * as S from "./service.mjs";
 import { repair } from "./repair.mjs";
+import * as P from "./plug.mjs";
 
 const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asleep until there's work
 
   hire <name> --about "what it does" [--dir D] [-- <claude flags>]
                                         hire one: its own space, its face, its first hello
   hire tell <name> <message…>           write to it; asleep, it wakes up with your message
+      [--id ID] [--env K=V]… [--urgent] [--hold-if-focused S] [--json]
+                                        --json: queue it and return {id, queued}; the daemon delivers it
+  hire untell <name> <id>               take back a message not delivered yet
   hire alarm <name> --at <when> [msg]   wake it at a time (+30m, +2h, +1d, 09:30, ISO)
-  hire sleep [--why W] [--note N] [--until <when>]
+  hire sleep [--why W] [--note N] [--until <when>] [--now]
                                         (inside a hire) fall asleep when this turn ends
   hire wake <name>                      wake it now, by hand
   hire ls [--json]                      who exists, awake or asleep, and what wakes them
-  hire adopt <name> [--about A]         this Claude Code session becomes a hire
+  hire adopt <name> [--about A] [--group G] [--plain]
+                                        this Claude Code session becomes a hire
+  hire adopt <name> --session ID --dir D [--terminal T | --state asleep --space SP --tab TB]
+             [--group G] [--plain] [--json] [-- <claude flags>]
+                                        a session becomes a hire, from outside it
+  hire set <name> key=value…            a per-hire key (idle_sleep, before_sleep, debounce, group…); key= unsets
+  hire set --global key=value…          a config key (place_cmd, attend, sign, debounce_s…)
+  hire release <name> [--json]          let it go without touching its terminal; prints what it had queued
   hire forget <name>                    remove it (its conversation stays in Claude Code)
   hire screen <name>                    its last screen before it fell asleep
   hire history <name> [--turns N] [--full] [--json]
@@ -39,6 +50,9 @@ const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asl
   (hire new <name> … works too)
 `;
 
+const FLAGS = new Set(["json", "plain", "urgent", "now", "global"]); // take no value
+const MANY = new Set(["env"]); // may repeat
+
 function parse(argv) {
   const pos = [], opt = {}, rest = [];
   for (let i = 0; i < argv.length; i++) {
@@ -47,11 +61,26 @@ function parse(argv) {
     if (a.startsWith("--")) {
       const k = a.slice(2);
       const v = argv[i + 1];
-      if (v === undefined || v.startsWith("--")) opt[k] = true; else { opt[k] = v; i++; }
+      let val = true;
+      if (!FLAGS.has(k) && v !== undefined && !v.startsWith("--")) { val = v; i++; }
+      if (MANY.has(k)) (opt[k] ??= []).push(val); else opt[k] = val;
     } else pos.push(a);
   }
   return { pos, opt, rest };
 }
+
+/** --env K=V (repeatable) → {K: V} */
+function envOf(list = []) {
+  const env = {};
+  for (const kv of list) {
+    const m = typeof kv === "string" && kv.match(/^([^=]+)=(.*)$/s);
+    if (!m) throw new A.Oops(`hire: --env takes K=V (got ${kv})`);
+    env[m[1]] = m[2];
+  }
+  return env;
+}
+
+const str = (v) => (typeof v === "string" ? v : undefined);
 
 function line(f, now = new Date()) {
   const state = { awake: "awake", asleep: "💤 asleep", falling: "falling asleep", stopped: "stopped" }[f.state] ?? f.state;
@@ -159,8 +188,20 @@ async function main(argv) {
       if (!name) throw new A.Oops("hire tell <name> <message…>");
       let text = words.join(" ");
       if (!text && !process.stdin.isTTY) text = fs.readFileSync(0, "utf8");
-      const r = A.tell(sys, name, text, { from: typeof opt.from === "string" ? opt.from : undefined });
-      console.log({ woke: `${name} woke up with your message`, delivered: `${name} got it`, queued: `${name} is busy (${r.state}); it gets your message when its turn ends`, nothing: "nothing to send" }[r.did]);
+      const env = envOf(opt.env);
+      if (opt.json) { // a layer's tell: saved under the lock and back at once; the daemon delivers it
+        console.log(JSON.stringify(P.tellQueued(name, text, { from: str(opt.from), id: str(opt.id), env, urgent: Boolean(opt.urgent), hold: str(opt["hold-if-focused"]) })));
+        return 0;
+      }
+      if (opt.id || Object.keys(env).length || opt.urgent || opt["hold-if-focused"]) {
+        const q = P.tellQueued(name, text, { from: str(opt.from), id: str(opt.id), env, urgent: Boolean(opt.urgent), hold: str(opt["hold-if-focused"]) });
+        if (q.duplicate) { console.log(`${name} already has message ${q.id}`); return 0; }
+        const r = A.reach(sys, name);
+        console.log({ woke: `${name} is waking up; your message goes in when it's ready`, delivered: `${name} got it`, queued: `${name} gets your message soon (${r.state})`, nothing: "nothing to send" }[r.did]);
+        return 0;
+      }
+      const r = A.tell(sys, name, text, { from: str(opt.from) });
+      console.log({ woke: `${name} is waking up; your message goes in when it's ready`, delivered: `${name} got it`, queued: `${name} is busy (${r.state}); it gets your message when its turn ends`, nothing: "nothing to send" }[r.did]);
       return 0;
     }
     case "alarm": {
@@ -171,7 +212,7 @@ async function main(argv) {
       return 0;
     }
     case "sleep": {
-      const r = A.sleepRequest(sys, { why: opt.why === true ? "" : opt.why, note: opt.note === true ? "" : opt.note, until: typeof opt.until === "string" ? opt.until : undefined });
+      const r = A.sleepRequest(sys, { why: opt.why === true ? "" : opt.why, note: opt.note === true ? "" : opt.note, until: typeof opt.until === "string" ? opt.until : undefined, now: Boolean(opt.now) });
       const wakes = [`someone runs: hire tell ${r.name} "…"`];
       if (r.alarm) wakes.unshift(`its alarm at ${R.shortTime(r.alarm.at)}`);
       console.log(`${r.name} falls asleep as soon as this turn ends: end your turn now, with no more tool calls.\nIt wakes when ${wakes.join(", or ")}.${r.daemon ? "" : "\nWARNING: the hire daemon isn't running; run `hire daemon status`."}`);
@@ -180,13 +221,14 @@ async function main(argv) {
     case "wake": {
       if (!pos[0]) throw new A.Oops("hire wake <name>");
       const t = A.wake(sys, pos[0]);
-      console.log(`${pos[0]} is awake (${t})`);
+      const st = store.load().hires[pos[0]]?.state;
+      console.log(st === "waking" ? `${pos[0]} is waking up in ${t}` : `${pos[0]} is awake (${t})`);
       return 0;
     }
     case "ls": {
       const db = store.load();
       const fs_ = Object.values(db.hires);
-      if (opt.json) { console.log(JSON.stringify({ hires: fs_.map((f) => ({ ...f, waiting: store.waiting(f.name).length })), daemon: A.daemonPid() }, null, 2)); return 0; }
+      if (opt.json) { console.log(JSON.stringify({ hires: fs_.map(P.lsView), daemon: A.daemonPid() }, null, 2)); return 0; }
       if (!fs_.length) { console.log("No hires yet. Make one: hire new <name> --about \"what it does\""); return 0; }
       for (const f of fs_) console.log(line(f));
       if (!A.daemonPid()) console.log("\n(daemon not running: alarms won't ring. `hire daemon status` starts it)");
@@ -201,7 +243,7 @@ async function main(argv) {
     }
     case "roster": { // read by the sidebar mod
       const db = store.load();
-      console.log(JSON.stringify({ hires: Object.values(db.hires).map((f) => R.rosterView(f, { face: A.faces(f.name), waiting: store.waiting(f.name).length })) }));
+      console.log(JSON.stringify({ hires: Object.values(db.hires).map((f) => ({ ...R.rosterView(f, { face: A.faces(f.name), waiting: store.waiting(f.name).length }), group: f.group ?? null })) }));
       return 0;
     }
     case "sidebar": {
@@ -217,10 +259,46 @@ async function main(argv) {
     }
     case "history": return Sleep.historyCmd(pos, opt);
     case "adopt": {
-      if (!pos[0]) throw new A.Oops("hire adopt <name> [--about \"...\"]");
-      const f = A.adopt(sys, { name: pos[0], about: typeof opt.about === "string" ? opt.about : "" });
+      if (!pos[0]) throw new A.Oops("hire adopt <name> [--about \"...\"]   (from outside: --session ID --dir D)");
+      if (opt.session !== undefined) {
+        if (typeof opt.session !== "string") throw new A.Oops("hire adopt <name> --session <id> --dir <folder>");
+        const f = P.adoptSession(sys, { name: pos[0], session: opt.session, dir: str(opt.dir), terminal: str(opt.terminal), group: str(opt.group), about: str(opt.about) ?? "", plain: Boolean(opt.plain), flags: rest, debounce: str(opt.debounce), state: str(opt.state), space: str(opt.space), tab: str(opt.tab) });
+        if (opt.json) console.log(JSON.stringify(P.lsView(f)));
+        else console.log(`${f.name} is a hire now (${f.state}${f.terminal ? ` in ${f.terminal}` : ""}). Reach it with: hire tell ${f.name} "…"`);
+        return 0;
+      }
+      const f = A.adopt(sys, { name: pos[0], about: str(opt.about) ?? "" });
+      const extra = { ...(opt.plain ? { plain: true } : {}), ...(str(opt.group) ? { group: opt.group } : {}), ...(rest.length ? { flags: rest } : {}) };
+      if (Object.keys(extra).length) store.update((d) => Object.assign(d.hires[f.name], extra));
       console.log(`This session is now ${f.name}. Others reach it with: hire tell ${f.name} "…". Put it to sleep with: hire sleep --why "…"`);
       return 0;
+    }
+    case "set": {
+      const name = opt.global ? null : pos[0];
+      if (!opt.global && !name) throw new A.Oops("hire set <name> key=value…   (or: hire set --global key=value…)");
+      const r = P.setKeys(name, opt.global ? pos : pos.slice(1));
+      console.log(opt.json ? JSON.stringify({ name, ...(name ? {} : { global: true }), set: r }) : Object.entries(r).map(([k, v]) => `${name ?? "config"} · ${k} = ${v === null ? "(unset)" : JSON.stringify(v)}`).join("\n"));
+      return 0;
+    }
+    case "untell": {
+      if (!pos[0] || !pos[1]) throw new A.Oops("hire untell <name> <id>");
+      const r = store.untell(pos[0], pos[1]);
+      if (opt.json) console.log(JSON.stringify({ id: pos[1], result: r }));
+      else console.log({ removed: `message ${pos[1]} taken back`, delivered: `message ${pos[1]} was already delivered`, missing: `${pos[0]} has no message ${pos[1]}` }[r]);
+      return r === "removed" ? 0 : 1;
+    }
+    case "release": {
+      if (!pos[0]) throw new A.Oops("hire release <name> [--json]");
+      try {
+        const r = P.release(sys, pos[0]);
+        console.log(opt.json ? JSON.stringify(r) : `${r.name} is let go (its terminal stays as it is); ${r.queue.length} message(s) it had not received are printed with --json`);
+        return 0;
+      } catch (e) {
+        if (!(e instanceof P.Busy)) throw e;
+        if (opt.json) console.log(JSON.stringify({ name: pos[0], busy: true, error: e.message }));
+        else console.error(e.message);
+        return 3;
+      }
     }
     case "forget": case "rm": {
       if (!pos[0]) throw new A.Oops("hire forget <name>");

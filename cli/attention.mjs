@@ -318,6 +318,7 @@ const rename = (sys, tab, name) => { if (tab && name != null) H.appDo(sys, "tab.
 
 /** What holds the hire, in a person's words: an open dialog gets answered; otherwise it is busy. (toolkit `por_que_atascada`) */
 export function stuckReason(sys, f, g = f.terminal ? H.hcGet(sys, f.terminal) : null) {
+  if (f.opening?.problem) return f.opening.problem; // waking: wake.mjs knows why its Claude isn't ready
   if (!f.terminal || !g || (g.state && g.state !== "live")) {
     return f.state === "waking" ? "it has been waking up for minutes and its Claude never came up" : "I can't find its tab";
   }

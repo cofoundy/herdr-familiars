@@ -1,0 +1,169 @@
+// Waking a hire. Ported from cofoundy-toolkit sesiones.py (hc_reabrir, reusar, en_tarjeta, and the `abriendo` part of
+// `ciclo`). Three rules:
+//   1. One process per session (orch#237): if a terminal already runs it, nothing is opened; the hire is delivered there.
+//   2. Claude is resumed with NO message in its argv. The messages stay in the inbox until the woken Claude is ready
+//      (idle for hc, or for a mute terminal: its prompt on screen and its session file), and only then are typed in
+//      and marked delivered: a `--resume` that dies loses nothing.
+//   3. Where: beside its card (same tab); else in the tab its Claude left a shell in; else in its own tab if it is still
+//      there (a session adopted asleep, its card closed by the layer); else in the space `place_cmd`
+//      names (found by name, or made with that name); else its own space; else a new one. Never focused.
+import * as store from "./store.mjs";
+import * as R from "./rules.mjs";
+import * as H from "./herdr.mjs";
+import * as RD from "./ready.mjs";
+import * as TW from "./twin.mjs";
+import * as SG from "./sign.mjs";
+import * as DL from "./deliver.mjs";
+import * as A from "./actions.mjs";
+import { Oops } from "./oops.mjs";
+
+export const ABRIR_S = 180; // a woken Claude not ready after this long: its reason goes on `opening.problem` (the
+// message waiting that long is attention's "stuck", which tells the person: one owner for that notice)
+export const REOPEN_MAX = 3; // its Claude ended this many times while opening: no more reopening by itself
+
+export class Elsewhere extends Oops {
+  constructor(msg) { super(msg); this.elsewhere = true; }
+}
+
+const need = (name) => {
+  const f = store.load().hires[name];
+  if (!f) throw new Oops(`hire: nobody is called "${name}"`);
+  return f;
+};
+
+/** The space name the layer's `place_cmd` gives for this hire, or null. */
+export function placeName(sys, f, cfg = store.config()) {
+  if (!cfg.place_cmd) return null;
+  const r = sys.exec("/bin/sh", ["-c", `${cfg.place_cmd} "$1"`, "sh", f.name], { timeout: 10_000 });
+  const name = r.code === 0 ? r.stdout.split("\n").map((s) => s.trim()).find(Boolean) : null;
+  if (!name) A.log(`${f.name}: place_cmd gave no space (${(r.stderr || "").trim().slice(0, 120)})`);
+  return name || null;
+}
+
+function renameTab(sys, tab, name) {
+  if (tab && name) H.appDo(sys, "tab.rename", { id: tab, name });
+}
+
+/** Open the hire's Claude (or find the one already running it). → the terminal. Throws Elsewhere if its session runs
+ * outside Herdr. The hire is left "waking" with `opening` until the daemon's opening step sees it ready. */
+export function wakeHire(sys, name, now = new Date()) {
+  const f = need(name);
+  const tw = TW.twinOf(sys, f.session);
+  if (tw?.pid) {
+    store.update((d) => { if (d.hires[name]) d.hires[name].lastError = `its session runs outside Herdr (pid ${tw.pid}): not opening a second one`; });
+    throw new Elsewhere(`hire: ${name}'s session already runs outside Herdr (pid ${tw.pid}); not opening a second one`);
+  }
+  if (tw?.live && tw.terminal === f.terminal && f.prevState === "awake") { // `hire wake` on one that is awake: nothing to do
+    store.update((d) => { if (d.hires[name]) d.hires[name].state = "awake"; });
+    return f.terminal;
+  }
+  if (tw?.live) return adoptTwin(sys, f, tw.terminal, now);
+
+  const letters = store.waiting(name);
+  const env = Object.assign({}, ...letters.map((m) => m.env ?? {}));
+  const argv = H.claudeArgv(f, { resume: true, system: R.identityPrompt(f, A.cliRef()), env });
+  let t = null, tab = f.tab, space = f.space, fresh = false;
+  if (f.card?.pane) {
+    const r = H.appDo(sys, "pane.split", { pane: f.card.pane, direction: "right", argv });
+    t = r.data?.terminal ?? null;
+    if (t) { H.appDo(sys, "pane.close", { pane: f.card.pane }); tab = f.card.tab ?? tab; }
+  }
+  const left = tw?.terminal ?? f.terminal; // its Claude exited and left its shell: the new one takes its place
+  if (!t && left) {
+    const place = H.placeOf(sys, left);
+    if (place) {
+      t = H.appDo(sys, "pane.split", { pane: place.pane, direction: "right", argv }).data?.terminal ?? null;
+      if (t) { H.killTerminal(sys, left); tab = place.tab; space = place.space; }
+    }
+  }
+  if (!t && !f.card && f.tab && H.tabName(sys, f.tab) != null) { // its tab is still there with no card (adopted asleep): in it
+    t = H.runInTab(sys, f, argv, { space: f.space, tab: f.tab });
+    if (!t) throw new Oops(`hire: couldn't wake ${name} (Herdr didn't start the terminal)`);
+  }
+  if (!t) { // its tab is gone: a new tab in the space it lives in
+    const named = placeName(sys, f);
+    const found = named ? H.spaceNamed(sys, named) : null;
+    const keep = !named && space && H.spaceExists(sys, space);
+    space = found?.id ?? (keep ? space : H.newId("sp"));
+    tab = H.newId("tb");
+    t = H.runInTab(sys, f, argv, { space, tab });
+    if (!t) throw new Oops(`hire: couldn't wake ${name} (Herdr didn't start the terminal)`);
+    H.waitForTab(sys, tab);
+    if (!found && !keep) H.appDo(sys, "space.rename", { id: space, name: named || name });
+    fresh = true;
+  } else {
+    sys.exec("hc", ["label", t, `hire.name=${name}`, `hire.session=${f.session}`]);
+  }
+  renameTab(sys, tab, fresh ? name : SG.awakeName(f, H.tabName(sys, tab)));
+  const attempts = f.opening && !f.opening.failed ? (f.opening.attempts ?? 0) + 1 : 1; // a wake by hand starts the count again
+  store.update((d) => Object.assign(d.hires[name], {
+    state: "waking", terminal: t, card: null, tab, space, wakingSince: now.toISOString(),
+    opening: { terminal: t, at: now.toISOString(), attempts }, lastError: null, sign: null,
+  }));
+  A.paintLive();
+  A.log(`${name}: opening in ${t} (${letters.length} message(s) wait for it to be ready${Object.keys(env).length ? `; env ${Object.keys(env).join(",")}` : ""})`);
+  return t;
+}
+
+/** Its session already runs in a terminal (a person or another tool resumed it): that one is the hire now. */
+function adoptTwin(sys, f, terminal, now) {
+  if (f.card?.pane) H.appDo(sys, "pane.close", { pane: f.card.pane });
+  const place = H.placeOf(sys, terminal) ?? {};
+  sys.exec("hc", ["label", terminal, `hire.name=${f.name}`, `hire.session=${f.session}`]);
+  if (place.tab) renameTab(sys, place.tab, SG.awakeName(f, H.tabName(sys, place.tab)));
+  store.update((d) => Object.assign(d.hires[f.name], {
+    state: "waking", terminal, card: null, tab: place.tab ?? f.tab, space: place.space ?? f.space, wakingSince: now.toISOString(),
+    opening: { terminal, at: now.toISOString(), attempts: f.opening?.attempts ?? 0, twin: true }, lastError: null, sign: null,
+  }));
+  A.paintLive();
+  A.log(`${f.name}: its session already runs in ${terminal}; delivering there, not opening another`);
+  return terminal;
+}
+
+/** One pass over a hire that is opening: deliver when its Claude is ready; reopen (never a twin) if it died;
+ * stuck after ABRIR_S. → log lines */
+export function openingStep(sys, name, now = new Date()) {
+  const f = store.load().hires[name];
+  const op = f?.opening;
+  if (!op) return [];
+  const look = RD.liveState(sys, op.terminal, f.session);
+  if (look.state === "idle") {
+    const msgs = store.waiting(name);
+    if (!DL.deliverNow(sys, { ...f, terminal: op.terminal }, msgs, { wake: true, reported: look.reported, turn: look.turn, now })) {
+      return stuckIf(sys, f, now, "its Claude is ready but the message didn't go in");
+    }
+    store.update((d) => Object.assign(d.hires[name], {
+      state: "awake", opening: null, wokeAt: now.toISOString(), why: "", lastNote: f.note || f.lastNote || "", note: "", lastError: null,
+    }));
+    A.paintLive();
+    return [`${name}: awake in ${op.terminal}, ${msgs.length} message(s) delivered`];
+  }
+  if (look.state === "gone" || look.state === "shell") {
+    const tw = TW.twinOf(sys, f.session, { except: op.terminal });
+    if (tw?.live) { adoptTwin(sys, f, tw.terminal, now); return [`${name}: its session runs in ${tw.terminal}; delivering there`]; }
+    if (tw?.pid) return stuckIf(sys, f, now, `its session runs outside Herdr (pid ${tw.pid})`, true);
+    if ((op.attempts ?? 1) >= REOPEN_MAX) {
+      store.update((d) => { const x = d.hires[name]; if (x) Object.assign(x, { opening: { ...op, failed: true } }); });
+      return stuckIf(sys, f, now, `its Claude ended ${op.attempts} times while waking`, true);
+    }
+    if (op.failed) return [];
+    try {
+      store.update((d) => { if (d.hires[name]) d.hires[name].terminal = look.state === "shell" ? op.terminal : null; });
+      const t = wakeHire(sys, name, now);
+      return [`${name}: its Claude ended before it was ready; opening again in ${t} (messages kept)`];
+    } catch (e) {
+      return stuckIf(sys, f, now, `couldn't open it again: ${e.message}`, true);
+    }
+  }
+  return stuckIf(sys, f, now, `not ready after ${ABRIR_S} s (${look.state})`);
+}
+
+/** Past ABRIR_S (or at once with `now_`), why it isn't ready goes on `opening.problem` for `hire ls`; attention's
+ * stuck pass notifies the person about the message that hasn't arrived. */
+function stuckIf(sys, f, now, why, now_ = false) {
+  const since = Date.parse(f.opening?.at ?? now);
+  if (!now_ && now - since < ABRIR_S * 1000) return [];
+  if (f.opening?.problem === why) return [];
+  store.update((d) => { const x = d.hires[f.name]; if (x?.opening) x.opening = { ...x.opening, problem: why, problemAt: now.toISOString() }; });
+  return [`${f.name}: not awake yet: ${why}`];
+}
