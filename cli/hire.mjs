@@ -42,7 +42,7 @@ const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asl
   hire listen <name> --from WHO [--why W] [--until T] [--hours "L-V 09:00-18:00 America/Lima"] [--take] [--id ID] [--json]
                                         a message from WHO is for it (one hire per sender: --take moves it here)
   hire drop <name> --from WHO | --id ID [--json]   stop listening
-  hire ls --listens [--hire H] [--by-from] [--json]   every box's listens (from the shared listens file)
+  hire ls --listens [--hire H] [--by-from] [--ended] [--json]   every box's listens (from the shared listens file); --ended: the ended ones too
   hire event --from WHO [--urgent] [--id ID] [--json] -- <text…>
                                         a message from WHO: to the hire of this box that listens to it; out of its
                                         hours it waits for the opening unless --urgent
@@ -73,7 +73,7 @@ const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asl
   (hire new <name> … works too)
 `;
 
-const FLAGS = new Set(["json", "plain", "urgent", "now", "global", "take", "off", "listens", "by-from"]); // take no value
+const FLAGS = new Set(["json", "plain", "urgent", "now", "global", "take", "off", "listens", "by-from", "ended"]); // take no value
 const MANY = new Set(["env"]); // may repeat
 
 function parse(argv) {
@@ -253,7 +253,8 @@ async function main(argv) {
     case "ls": {
       if (opt.listens) {
         const now = new Date(), me = LS.host();
-        let list = LS.open({ now, all: true }).filter((l) => !str(opt.hire) || l.hire === opt.hire).map((l) => LS.view(l, now, me));
+        const pool = opt.ended ? Object.values(LS.fold(LS.rows())) : LS.open({ now, all: true }); // --ended: the ended ones too, with their status
+        let list = pool.filter((l) => !str(opt.hire) || l.hire === opt.hire).map((l) => LS.view(l, now, me));
         const view = opt["by-from"] ? LS.byFrom(list) : list;
         if (opt.json) { console.log(JSON.stringify({ host: me, file: LS.file(), listens: view }, null, 2)); return 0; }
         if (!list.length) { console.log("Nobody listens to anyone."); return 0; }

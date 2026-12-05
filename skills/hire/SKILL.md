@@ -116,6 +116,7 @@ hire event --from "wsp:51987…" --urgent -- "…"   # out of hours too (and wha
 hire event --from "wsp:51987…" --id <msg-id> --env K=V --json < text.txt   # a layer: the text on stdin, as is; --env and --hold-if-focused like tell
 hire drop pm --from "wsp:51987…"                 # or --id <listen id>
 hire ls --listens [--by-from] --json            # every box's, from the shared file
+hire ls --listens --ended --json                  # the ended ones too, with status (open, dropped, replaced): a layer reconciling its copy needs proof a listen ended
 hire hold pm --until 17:30 --then "The meeting ended: write the summary"   # no sleep before 17:30; prep/join = hire alarm
 hire wait pm --for t1g5 --why "André approves the deploy there"            # or --for <hire>; --off takes it back
 ```

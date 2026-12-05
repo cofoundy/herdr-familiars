@@ -110,6 +110,11 @@ test("every box in ls --listens (host, here), grouped by sender; two boxes' rows
   const g = JSON.parse(run("ls", "--listens", "--by-from", "--json").stdout).listens;
   assert.deepEqual(g.map((x) => [x.from, x.hires]), [["ana", ["seo@arch"]], ["carla", ["copilot@arch"]], ["dave", ["pm@mac"]]]);
   assert.match(run("ls", "--listens").stdout, /dave\s+→ pm/);
+  LS.drop("pm", { from: "dave" });
+  assert.equal(JSON.parse(run("ls", "--listens", "--json").stdout).listens.some((l) => l.from === "dave"), false);
+  const ended = JSON.parse(run("ls", "--listens", "--ended", "--json").stdout).listens;
+  assert.deepEqual(Object.fromEntries(ended.map((l) => [l.id, l.status])), { [ended.find((l) => l.from === "dave").id]: "dropped", larch1: "open", larch2: "open", [ended.find((l) => l.hire === "pm" && l.from === "ana").id]: "replaced" },
+    "--ended: what the layer needs to know a listen ended, not just that it isn't there");
   A.forget(h.sys, "pm");
 });
 
