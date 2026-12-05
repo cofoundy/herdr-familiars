@@ -15,6 +15,8 @@ import * as W from "./wake.mjs";
 import * as D from "./deliver.mjs";
 import * as AL from "./alarms.mjs";
 import * as SG from "./sign.mjs";
+import * as FX from "./faces.mjs";
+import * as ID from "./identity.mjs";
 import * as LS from "./listens.mjs";
 import * as WT from "./waits.mjs";
 import * as P from "./plug.mjs";
@@ -106,24 +108,10 @@ export function sidebar(on) {
   return { ok: !on, message: on ? "sidebar → no layout with an agents list to put it next to" : "sidebar → no Hires list to take away" };
 }
 
-/** Faces in herdr-spacebar's sidebar, when it is installed. Entries we wrote and no longer need go away. */
-export function paintLive(db = store.load()) {
-  const app = store.appHome();
-  if (!fs.existsSync(path.join(app, "mods", "spacebar"))) return false;
-  const file = path.join(app, "data", "spacebar", "live.json");
-  let live = {};
-  try { live = JSON.parse(fs.readFileSync(file, "utf8")); } catch { live = {}; }
-  const mine = new Set(db.liveKeys ?? []);
-  for (const k of mine) delete live[k];
-  const keys = [];
-  for (const f of Object.values(db.hires)) {
-    if (!f.space) continue;
-    live[f.space] = R.liveEntry(f, faces(f.name));
-    keys.push(f.space);
-  }
-  store.writeAtomic(file, JSON.stringify(live, null, 2));
-  if (JSON.stringify(keys) !== JSON.stringify(db.liveKeys ?? [])) store.update((d) => { d.liveKeys = keys; });
-  return true;
+/** Faces in herdr-spacebar's sidebar, when it is installed (faces.mjs): each hire's space in its state now. `ls` is
+ * this pass's `hc ls` (the daemon gives it; without it an awake hire keeps the state it showed last). */
+export function paintLive(db = store.load(), { ls, sys } = {}) {
+  return FX.paint(db, { ls, sys, cubes: faces, log });
 }
 
 // ── the daemon: one per machine, started on demand ──
@@ -212,21 +200,18 @@ export function create(sys, { name, dir, about, flags = [] }) {
 }
 
 /** This Claude Code session becomes a hire (it gets its identity the next time it wakes). */
-export function adopt(sys, { name, about }) {
+export function adopt(sys, { name, about, relevo = false, why }) {
   if (!R.validName(name)) throw new Oops("hire: a name is lowercase letters, digits and dashes, starting with a letter");
   const session = process.env.CLAUDE_CODE_SESSION_ID, t = process.env.HC_TERMINAL_ID;
   if (!session || !t) throw new Oops("hire: adopt runs inside Claude Code in a Herdr terminal (no CLAUDE_CODE_SESSION_ID or HC_TERMINAL_ID here)");
   const place = H.placeOf(sys, t) ?? {};
-  const f = store.update((db) => {
-    if (db.hires[name]) throw new Oops(`hire: ${name} already exists`);
-    const taken = Object.values(db.hires).find((x) => x.session === session);
-    if (taken) throw new Oops(`hire: this session is already ${taken.name}`);
-    return (db.hires[name] = { name, dir: process.cwd(), about: about || "", flags: [], session, state: "awake", created: new Date().toISOString(), alarms: [], terminal: t, space: place.space, tab: place.tab });
-  });
+  const d = ID.decide(sys, store.load(), { name, session, terminal: t, relevo, why }); // one name, one session (identity.mjs)
+  const { f, was } = store.update((db) => ID.apply(db, d, { name, dir: process.cwd(), about: about || "", flags: [], session, state: "awake", created: new Date().toISOString(), alarms: [], terminal: t, space: place.space, tab: place.tab, spaceName: place.spaceName }));
+  ID.after(sys, d, f, was, { why });
   faces(name);
   paintLive();
   ensureDaemon();
-  return f;
+  return { ...f, bind: d };
 }
 
 // ── messages ──
@@ -409,6 +394,7 @@ export function tick(sys, now = new Date()) {
       out.push(`${name}: ${e.message}`);
     }
   }
+  try { paintLive(store.load(), { ls, sys }); } catch (e) { out.push(`faces: ${e.message}`); } // working, needs you… as they change
   return out;
 }
 

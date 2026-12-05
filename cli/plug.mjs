@@ -10,6 +10,7 @@ import * as H from "./herdr.mjs";
 import * as RD from "./ready.mjs";
 import * as A from "./actions.mjs";
 import { Oops } from "./oops.mjs";
+import * as ID from "./identity.mjs";
 
 export class Busy extends Oops {} // exit 3: try again on the next pass
 
@@ -18,7 +19,7 @@ const GROUP_RE = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/;
 
 /** A Claude Code session becomes a hire, from outside it. With a live terminal it is awake there; without one it is
  * asleep (its next message wakes it). `plain`: resumed as itself, and messages typed in as they are. */
-export function adoptSession(sys, { name, session, dir, terminal, group, about, plain = false, flags = [], debounce, state, space, tab }) {
+export function adoptSession(sys, { name, session, dir, terminal, group, about, plain = false, flags = [], debounce, state, space, tab, relevo = false, why }) {
   if (!R.validName(name)) throw new Oops("hire: a name is lowercase letters, digits and dashes, starting with a letter");
   if (!SESSION_RE.test(session ?? "")) throw new Oops("hire: --session takes a Claude Code session id");
   const folder = path.resolve(dir || process.cwd());
@@ -31,18 +32,17 @@ export function adoptSession(sys, { name, session, dir, terminal, group, about, 
   const look = terminal ? RD.liveState(sys, terminal, session) : { state: "gone" };
   const place = terminal && look.state !== "gone" ? H.placeOf(sys, terminal) ?? {} : { space: space ?? undefined, tab: tab ?? undefined };
   const awake = !["gone", "shell"].includes(look.state);
-  const f = store.update((db) => {
-    if (db.hires[name]) throw new Oops(`hire: ${name} already exists`);
-    const taken = Object.values(db.hires).find((x) => x.session === session);
-    if (taken) throw new Oops(`hire: that session is already ${taken.name}`);
-    return (db.hires[name] = {
+  const d = ID.decide(sys, store.load(), { name, session, terminal, relevo, why }); // one name, one session (identity.mjs)
+  const { f, was } = store.update((db) => {
+    return ID.apply(db, d, {
       name, dir: folder, about: about || "", flags, session, state: awake ? "awake" : "asleep", created: new Date().toISOString(), alarms: [],
       terminal: look.state === "gone" ? null : terminal, space: place.space, tab: place.tab,
       ...(awake ? { wokeAt: new Date().toISOString() } : { sleptAt: new Date().toISOString() }),
       ...(plain ? { plain: true } : {}), ...(group ? { group } : {}), ...(debounce != null ? { debounce: Number(debounce) } : {}),
+      ...(place.spaceName ? { spaceName: place.spaceName } : {}),
     });
   });
-  if (f.terminal) sys.exec("hc", ["label", f.terminal, `hire.name=${name}`, `hire.session=${session}`]);
+  ID.after(sys, d, f, was, { why });
   A.faces(name);
   A.paintLive();
   A.ensureDaemon();
@@ -96,7 +96,7 @@ export function release(sys, name) {
 export const HIRE_KEYS = { idle_sleep: null, before_sleep: null, debounce: null, group: null, plain: null, about: null, dir: null };
 export const GLOBAL_KEYS = {
   place_cmd: null, sign: ["lang", "template", "wakes"], debounce_s: null, alarm_note: null, idle_sleep: null, before_sleep: null,
-  attend: null, limit_reply: null, machine_prefixes: null, notify_title: null, stuck_remind_min: null, repair: null,
+  attend: null, limit_reply: null, machine_prefixes: null, notify_title: null, stuck_remind_min: null, repair: null, face_cmd: null,
   listens_file: null, after_write: null, machine: null, listen_days: null, wait_note: null,
 };
 

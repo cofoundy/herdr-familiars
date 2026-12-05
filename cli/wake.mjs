@@ -16,6 +16,7 @@ import * as SG from "./sign.mjs";
 import * as DL from "./deliver.mjs";
 import * as A from "./actions.mjs";
 import { Oops } from "./oops.mjs";
+import * as ID from "./identity.mjs";
 
 export const ABRIR_S = 180; // a woken Claude not ready after this long: its reason goes on `opening.problem` (the
 // message waiting that long is attention's "stuck", which tells the person: one owner for that notice)
@@ -83,8 +84,9 @@ export function wakeHire(sys, name, now = new Date()) {
   if (!t) { // its tab is gone: a new tab in the space it lives in
     const named = placeName(sys, f);
     const found = named ? H.spaceNamed(sys, named) : null;
-    const keep = !named && space && H.spaceExists(sys, space);
-    space = found?.id ?? (keep ? space : H.newId("sp"));
+    const home = named ? null : ID.homeSpace(sys, f, space); // its own space, even with the app not answering (#410, #416)
+    const keep = Boolean(home);
+    space = found?.id ?? home ?? H.newId("sp");
     tab = H.newId("tb");
     t = H.runInTab(sys, f, argv, { space, tab });
     if (!t) throw new Oops(`hire: couldn't wake ${name} (Herdr didn't start the terminal)`);
