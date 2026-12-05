@@ -214,7 +214,7 @@ export function tell(sys, name, text, { from, kind = "message" } = {}) {
   if (!String(text ?? "").trim()) throw new Oops("hire: nothing to say (hire tell <name> \"...\")");
   const db = store.load();
   need(db, name);
-  const sender = from || me(db)?.name || process.env.USER || "someone";
+  const sender = from || me(db)?.name || store.config().you || process.env.USER || "someone";
   store.post(name, { from: sender, kind, text });
   const r = reach(sys, name);
   ensureDaemon();
