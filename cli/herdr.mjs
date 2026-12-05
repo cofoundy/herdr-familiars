@@ -6,11 +6,20 @@ import os from "node:os";
 
 export const realSys = {
   exec(cmd, args, opts = {}) {
-    const r = spawnSync(cmd, args, { encoding: "utf8", timeout: opts.timeout ?? 15000, env: process.env });
+    const r = spawnSync(cmd, args, { encoding: "utf8", timeout: opts.timeout ?? 15000, env: opts.env ?? process.env });
     return { code: r.status ?? (r.error ? 127 : 1), stdout: r.stdout ?? "", stderr: r.stderr ?? (r.error ? String(r.error.message) : "") };
   },
   sleep(ms) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); },
 };
+
+/** The environment for typing into a terminal as the engine itself: without HC_TERMINAL_ID, `hc send` wraps the text
+ * in `<hc from="<that terminal>">…</hc>`, which a plain hire would get instead of the layer's words, and which Claude
+ * Code and the toolkit read as a machine, not a person (measured 2026-12-04: a daemon started from a terminal
+ * inherited its id). */
+export function asEngine(env = process.env) {
+  const { HC_TERMINAL_ID, ...rest } = env;
+  return rest;
+}
 
 function json(r) {
   if (r.code !== 0) return null;

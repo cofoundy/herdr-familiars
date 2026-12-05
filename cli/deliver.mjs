@@ -46,9 +46,17 @@ export function deliverNow(sys, f, all, { wake = false, reported = true, turn = 
   if (text) {
     const screen = RD.readScreen(sys, f.terminal);
     if (screen != null && RD.DIALOG.test(screen.slice(-3000))) { A.log(`${f.name}: a dialog is open, not typing over it`); return false; }
-    // `--if idle` when hc reports the status: a turn that started since we looked is never cut. A mute terminal has no
-    // status for hc to compare, so it goes without (its screen said ready a moment ago).
-    const r = sys.exec("hc", ["send", f.terminal, text, ...(reported ? ["--if", "idle"] : [])], { timeout: 90_000 });
+    // `--if idle` when hc reports the status: a turn that started since we looked is never cut. hc's `--if` knows only
+    // idle and working, so a turn that ended unseen ("done", just as quiet) goes without: with `--if idle` hc refused it
+    // on every pass (measured 2026-12-04, t1qd). A mute terminal has no status to compare: its screen said ready.
+    let guard = [];
+    if (reported) {
+      const g = H.hcGet(sys, f.terminal);
+      const st = typeof g?.status === "string" ? g.status : g?.status?.state;
+      if (st === "working" || st === "blocked") { A.log(`${f.name}: it started a turn (${st}); next pass`); return false; }
+      if (st !== "done") guard = ["--if", "idle"];
+    }
+    const r = sys.exec("hc", ["send", f.terminal, text, ...guard], { timeout: 90_000, env: H.asEngine() });
     if (r.code !== 0) { A.log(`${f.name}: hc send failed: ${(r.stderr || r.stdout || "").trim()}`); return false; }
   }
   store.done(msgs, { terminal: f.terminal, seq: turn });
@@ -61,7 +69,7 @@ export function reachHire(sys, name, now = new Date()) {
   const db = store.load();
   const f = db.hires[name];
   if (!f) throw new Oops(`hire: nobody is called "${name}"`);
-  const msgs = store.waiting(name);
+  const msgs = store.waiting(name, { now });
   if (!msgs.length) return { name, did: "nothing" };
   if (f.state === "waking") {
     // an opening wake owns the hire until its Claude is ready (the daemon's opening step delivers); a claim with no
