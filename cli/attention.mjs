@@ -359,6 +359,8 @@ export function tick(sys, now = new Date(), { force = false } = {}) {
     const t = row.address;
     if (row.state && row.state !== "live") continue;
     const hire = byTerminal[t];
+    // another box's terminal («arch/t4v») is that box's to look after: its own engine or layer (two owners otherwise)
+    if (!hire && String(t).includes("/")) continue;
     if (!hire && !(cfg.attend === "all" && (row.agent === "claude-code" || full || att.needs[t] || att.limits[t]))) continue;
     const g = H.hcGet(sys, t);
     if (!g || g.labels?.["hire.daemon"]) continue;
