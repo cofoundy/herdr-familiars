@@ -57,11 +57,12 @@ export function holdForKids(name, f, ls) {
 }
 
 // ── the before_sleep gate (closeout_check) ──
-/** Runs before_sleep for a hire. → {ok, out}. No command = ok. */
+/** Runs before_sleep for a hire with `sh -c`, HIRE_SESSION and HIRE_NAME_OF in its environment (not HIRE_NAME:
+ * that one turns the hire skill on). → {ok, out}: out is its stdout+stderr, cut. No command = ok. */
 export function runBeforeSleep(sys, f, cfg = store.config()) {
   const cmd = beforeSleepCmd(f, cfg);
   if (!cmd) return { ok: true, out: "" };
-  const r = sys.exec("env", [`HIRE_NAME=${f.name}`, `HIRE_SESSION=${f.session ?? ""}`, `HIRE_DIR=${f.dir ?? ""}`,
+  const r = sys.exec("env", [`HIRE_SESSION=${f.session ?? ""}`, `HIRE_NAME_OF=${f.name}`, `HIRE_DIR=${f.dir ?? ""}`,
     "/bin/sh", "-c", `cd -- "$HIRE_DIR" 2>/dev/null; ${cmd}`], { timeout: GATE_TIMEOUT_MS });
   const lines = `${r.stdout ?? ""}\n${r.stderr ?? ""}`.split("\n").map((l) => l.trim()).filter(Boolean);
   const out = R.oneLine(lines.slice(-4).join(" · ") || `exit ${r.code}`, 300);
@@ -209,33 +210,5 @@ export function historyCmd(pos, opt) {
   if (opt.json) { console.log(JSON.stringify({ name: f.name, session: f.session, turns })); return 0; }
   if (!turns.length) { console.log(`${f.name}: no conversation found for session ${f.session} in ${claudeProjects()}`); return 0; }
   console.log(renderTurns(turns));
-  return 0;
-}
-
-const SETTABLE = { idle_sleep: "minutes", before_sleep: "command" };
-
-/** `hire set <name>|--global <key> <value>`: idle_sleep and before_sleep, per hire or for all. "off" clears it. */
-export function setCmd(pos, opt, Oops = Error) {
-  const global = opt.global === true || typeof opt.global === "string";
-  const args = typeof opt.global === "string" ? [opt.global, ...pos] : pos;
-  const [name, key, ...rest] = global ? [null, ...args] : args;
-  const raw = rest.join(" ");
-  if (!SETTABLE[key] || (!global && !name) || !raw) throw new Oops("hire set <name>|--global idle_sleep <minutes>|off · hire set <name>|--global before_sleep \"<command>\"|off");
-  const off = raw === "off" || raw === "none";
-  if (key === "idle_sleep" && !off && !(Number(raw) > 0)) throw new Oops(`hire: idle_sleep is a number of minutes, or off (not "${raw}")`);
-  const value = off ? null : key === "idle_sleep" ? Number(raw) : raw;
-  if (global) {
-    const c = store.config();
-    if (value === null) delete c[key]; else c[key] = value;
-    store.saveConfig(c);
-  } else {
-    store.update((d) => {
-      const f = d.hires[name];
-      if (!f) throw new Oops(`hire: nobody is called "${name}"`);
-      if (value === null && raw === "none") delete f[key]; // back to the global value
-      else f[key] = value; // null = off for this hire, whatever the global says
-    });
-  }
-  console.log(`${global ? "all hires" : name} · ${key} = ${value === null ? (raw === "none" ? "(global)" : "off") : value}`);
   return 0;
 }

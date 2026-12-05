@@ -24,7 +24,6 @@ const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asl
   hire screen <name>                    its last screen before it fell asleep
   hire history <name> [--turns N] [--full] [--json]
                                         its last turns, read from its Claude Code conversation
-  hire set <name>|--global <key> <value> idle_sleep <minutes>|off, before_sleep "<command>"|off
   hire webhook on [--port N] [--host H] | off   let anything POST /tell/<name>
   hire setup                            install the card into Herdr and the hire command
   hire daemon status|stop               the small process that rings alarms and puts hires to sleep
@@ -200,7 +199,6 @@ async function main(argv) {
       return 0;
     }
     case "history": return S.historyCmd(pos, opt);
-    case "set": return S.setCmd(pos, opt, A.Oops);
     case "adopt": {
       if (!pos[0]) throw new A.Oops("hire adopt <name> [--about \"...\"]");
       const f = A.adopt(sys, { name: pos[0], about: typeof opt.about === "string" ? opt.about : "" });

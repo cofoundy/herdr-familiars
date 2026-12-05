@@ -33,12 +33,11 @@ hire forget scout                                 # the conversation stays in Cl
 
 ## Sleeping on its own, and what a layer above can add
 
-Each key goes per hire (`hire set <name> <key> <value>`, kept in its record) or for all (`hire set --global …`, kept
-in `~/.local/state/herdr-hires/config.json`); `off` turns it off for that hire, `none` puts the global back.
+Each key is read from the hire's record first, then from `~/.local/state/herdr-hires/config.json` (for all hires).
 
 - `idle_sleep` (minutes, off by default): an awake hire idle this long falls asleep by itself; `hire ls --json` shows
   `sleepsAt`, and the countdown starts again when someone writes to it (its `turn` changes).
-- `before_sleep` (a shell command, with `HIRE_NAME`, `HIRE_SESSION`, `HIRE_DIR`): must exit 0 before a hire sleeps;
+- `before_sleep` (a command run with `sh -c`, with `HIRE_SESSION` and `HIRE_NAME_OF`): must exit 0 before a hire sleeps;
   if not, it stays awake with the output in `lastError` and is asked again in 5 minutes.
 - A hire never sleeps while agents it started in its own terminal (`parent` in `hc ls`) are still working.
 - `card/<name>.txt` in the same folder: extra lines its card shows under "waiting for" (the first five, then "and N more").

@@ -115,7 +115,7 @@ test("before_sleep must pass: if not it stays awake with its output in lastError
   const h = herdr();
   const ok = path.join(root, "receipt");
   fs.rmSync(ok, { force: true });
-  store.saveConfig({ before_sleep: `echo "$HIRE_NAME $HIRE_SESSION" > "${root}/who"; test -f "${ok}" || { echo "✗ no receipt yet" >&2; exit 1; }` });
+  store.saveConfig({ before_sleep: `echo "$HIRE_NAME_OF $HIRE_SESSION" > "${root}/who"; test -f "${ok}" || { echo "✗ no receipt yet" >&2; exit 1; }` });
   const f = born(h, "gated", { idle_sleep: 10 });
   const t0 = new Date();
   A.tick(h.sys, t0);
