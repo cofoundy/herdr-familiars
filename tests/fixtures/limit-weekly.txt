@@ -1,0 +1,15 @@
+⏺ Done: the release notes are in docs/release.md.
+
+❯ Check the deploy of last night and tell me what broke.
+  ⎿  6 skills available
+  ⎿  You've hit your weekly limit · resets Dec 3 at 11am (America/Lima)
+     /upgrade or /usage-credits to finish what you’re working on.
+▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔
+  What do you want to do?
+
+  ❯ 1. Stop and wait for limit to reset
+    2. Wait here, then continue automatically at Dec 3 at 11am
+    3. Switch to usage credits
+    4. Upgrade your plan
+
+  Enter to confirm · Esc to cancel

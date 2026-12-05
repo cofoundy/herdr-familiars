@@ -9,6 +9,7 @@ import * as store from "./store.mjs";
 import * as R from "./rules.mjs";
 import { scene } from "./scene.mjs";
 import * as H from "./herdr.mjs";
+import * as attention from "./attention.mjs";
 import * as S from "./sleep.mjs";
 
 export const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "hire.mjs");
@@ -237,7 +238,8 @@ export function reach(sys, name) {
   const msgs = store.waiting(name);
   if (!msgs.length) return { name, did: "nothing" };
   const ls = H.hcLs(sys);
-  const st = f.terminal && ls ? R.terminalState(ls[f.terminal]) : "gone";
+  let st = f.terminal && ls ? R.terminalState(ls[f.terminal]) : "gone";
+  if (st === "blocked" && attention.yieldMark(sys, f.terminal)) st = "idle"; // only the "needs you" mark: it steps aside
   const stale = f.state === "waking" && Date.now() - Date.parse(f.wakingSince ?? 0) >= WAKING_S * 1000;
   if (f.state === "waking" && !stale) return { name, did: "queued", state: "waking" };
   if (stale || f.state === "asleep" || f.state === "stopped" || (ls && (st === "gone" || st === "shell"))) {
