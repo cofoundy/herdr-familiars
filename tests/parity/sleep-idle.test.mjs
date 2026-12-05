@@ -12,6 +12,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fakeHerdr } from "../fake-herdr.mjs";
+import { herdrPlus } from "./herdr-plus.mjs";
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "hires-sleep-"));
 process.env.HIRES_HOME = path.join(root, "state");
@@ -20,6 +21,7 @@ process.env.HIRES_NO_DAEMON = "1";
 const A = await import("../../cli/actions.mjs");
 const S = await import("../../cli/sleep.mjs");
 const store = await import("../../cli/store.mjs");
+const attention = await import("../../cli/attention.mjs");
 const { realSys } = await import("../../cli/herdr.mjs");
 
 const get = (n) => store.load().hires[n];
@@ -178,4 +180,33 @@ test("childrenWorking: busy children of this terminal, a claude -p counts, a don
     { address: "t11", parent: "t7", state: "live", agent: "claude-code", status: "blocked" },
     { address: "t12", parent: "t1", state: "live", agent: "claude-code", status: "working" }];
   assert.deepEqual(S.childrenWorking("t7", terms), ["t8", "t11"]);
+});
+
+test("before_sleep says «te_toca: …»: the hire needs its person (❓ as attention marks it), kept until the person writes", () => {
+  const h = herdrPlus();
+  const inner = h.sys.exec;
+  h.sys.exec = (cmd, args, opts) => (cmd === "env" ? realSys.exec(cmd, args, opts) : inner(cmd, args, opts));
+  store.saveConfig({ before_sleep: 'echo "closeout: 1 pending"; echo "te_toca: sign the quote for Ana"; exit 1' });
+  const f = born(h, "asker", { idle_sleep: 10 });
+  const t0 = new Date();
+  A.tick(h.sys, t0);
+  A.tick(h.sys, min(t0, 11));
+  const x = get("asker");
+  assert.equal(x.state, "awake");
+  assert.equal(x.needsYou, "sign the quote for Ana");
+  const rec = store.load().attention.needs[f.terminal];
+  assert.equal(rec.question, "sign the quote for Ana");
+  assert.equal(rec.name, "asker");
+  assert.ok(h.calls.some((c) => c[0] === "herdr-app" && c[1] === "do" && c[2] === "tab.rename" && c.some((a) => String(a).startsWith("❓ asker · sign the quote"))), "its tab carries the sign");
+  attention.tick(h.sys, min(t0, 12), { force: true });
+  assert.equal(get("asker").needsYou, "sign the quote for Ana", "its transcript doesn't ask: the gate's ask stays");
+  Object.assign(h.terminals[f.terminal], { turn: 2 }); // its person wrote
+  attention.tick(h.sys, min(t0, 13), { force: true });
+  assert.equal(get("asker").needsYou, null);
+  assert.equal(store.load().attention.needs[f.terminal], undefined);
+});
+
+test("a gate line that is not «te_toca:» stays only in lastError", () => {
+  assert.equal(S.needsLine(["closeout: 2 pending", "te_toca: call Luis"]), "call Luis");
+  assert.equal(S.needsLine(["closeout: 2 pending", "said te_toca: no"]), null);
 });

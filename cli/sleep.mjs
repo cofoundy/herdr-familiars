@@ -67,7 +67,14 @@ export function runBeforeSleep(sys, f, cfg = store.config()) {
     "/bin/sh", "-c", `cd -- "$HIRE_DIR" 2>/dev/null; ${cmd}`], { timeout: GATE_TIMEOUT_MS });
   const lines = `${r.stdout ?? ""}\n${r.stderr ?? ""}`.split("\n").map((l) => l.trim()).filter(Boolean);
   const out = R.oneLine(lines.slice(-4).join(" · ") || `exit ${r.code}`, 300);
-  return { ok: r.code === 0, out };
+  const needs = r.code === 0 ? null : needsLine(lines);
+  return { ok: r.code === 0, out, ...(needs ? { needs } : {}) };
+}
+
+/** A gate's «te_toca: <what>» line: something its person has to do before it may sleep (needs you). → text or null */
+export function needsLine(lines) {
+  for (const l of lines) { const m = String(l).match(/^te_toca:\s*(.+)$/); if (m) return R.oneLine(m[1], 200); }
+  return null;
 }
 
 /** Whether a hire may go to sleep now. → {ok: true} | {ok: false, why} */
@@ -75,7 +82,7 @@ export function mayFallAsleep(sys, f, ls, cfg = store.config()) {
   const kids = childrenWorking(f.terminal, ls);
   if (kids.length) return { ok: false, why: `${kids.length} agent${kids.length === 1 ? "" : "s"} of its own still working (${kids.join(", ")})`, kids };
   const g = runBeforeSleep(sys, f, cfg);
-  if (!g.ok) return { ok: false, why: `before_sleep said no: ${g.out}`, gate: true };
+  if (!g.ok) return { ok: false, why: `before_sleep said no: ${g.out}`, gate: true, needs: g.needs ?? null };
   return { ok: true };
 }
 
@@ -84,7 +91,7 @@ const CLEAR = { idleSince: null, idleTurn: null, sleepsAt: null, sleepRetryAt: n
 
 /** One pass for an awake hire: start, keep, cancel or finish its idle countdown. `doSleep(sys, name)` is the
  * action that puts it to sleep (actions.mjs). → a line for the daemon's log, or null. */
-export function idleStep(sys, name, { entry, ls, now = new Date(), doSleep, cfg = store.config() } = {}) {
+export function idleStep(sys, name, { entry, ls, now = new Date(), doSleep, owner, needs, cfg = store.config() } = {}) {
   const f = store.load().hires[name];
   if (!f || f.state !== "awake") return null;
   const mins = idleMinutes(f, cfg);
@@ -104,7 +111,11 @@ export function idleStep(sys, name, { entry, ls, now = new Date(), doSleep, cfg 
   if (f.sleepsAt !== sleepsAt.toISOString()) store.update((d) => { if (d.hires[name]) d.hires[name].sleepsAt = sleepsAt.toISOString(); }); // idle_sleep changed
   if (now < sleepsAt) return null;
   if (f.sleepRetryAt && now < new Date(f.sleepRetryAt)) return null;
+  const own = owner ? owner(name) : "unknown"; // its terminal runs another session (a /clear, a relevo): not this one's to sleep
+  if (own === "rebound") return `${name}: its terminal runs a new session after a /clear; the name follows it`;
+  if (own === "released") return `${name}: its terminal runs another session; let go of it (not killed)`;
   const may = mayFallAsleep(sys, f, ls, cfg);
+  if (!may.ok && may.needs && needs) needs(f, may.needs); // «te_toca: …» from before_sleep: ❓ as attention marks it
   if (!may.ok) {
     const retry = new Date(now.getTime() + (may.gate ? RETRY_S * 1000 : 0));
     store.update((d) => { if (d.hires[name]) Object.assign(d.hires[name], { lastError: may.why, sleepRetryAt: may.gate ? retry.toISOString() : null }); });

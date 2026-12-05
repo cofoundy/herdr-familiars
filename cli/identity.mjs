@@ -131,6 +131,51 @@ export function after(sys, d, f, was, { why } = {}) {
   note(d.action === "move" ? "move" : "bind", f.name, { session: f.session, terminal: f.terminal, from: d.from, reason: d.reason ?? (d.action === "same" ? "again" : "new"), why });
 }
 
+// ── before it sleeps: is its terminal still its session? ──
+/** The session the Claude in a terminal runs now: its session file (a /clear changes it, the argv doesn't), else the
+ * one its argv resumes. null: no Claude there, or it can't be told. */
+export function sessionIn(sys, terminal, g = H.hcGet(sys, terminal)) {
+  if (!g || (g.state && g.state !== "live")) return null;
+  const fg = g.foreground?.argv ?? [];
+  if (RD.isClaude(fg)) return RD.sessionOfPid(g.foreground?.pid) ?? RD.sessionInArgv(fg) ?? RD.sessionInArgv(g.argv ?? []);
+  if (RD.isStartingShell(fg)) return RD.sessionInArgv(fg) ?? RD.sessionInArgv(g.argv ?? []);
+  return null;
+}
+
+/** Before the engine puts a hire to sleep (and kills its terminal): the terminal must still run the hire's session.
+ * After a /clear in its own terminal the name follows the new session (re-bound, written down, awake again); if
+ * another session runs there (a relevo by a layer, a person resumed something else) the hire lets the terminal go
+ * — never kills it — and stays asleep with no terminal. → "same" | "unknown" | "rebound" | "released" */
+export function reconcile(sys, name) {
+  const f = store.load().hires[name];
+  if (!f?.terminal) return "unknown";
+  const g = H.hcGet(sys, f.terminal);
+  const now = sessionIn(sys, f.terminal, g);
+  if (!now) return "unknown";
+  if (now === f.session) return "same";
+  const t = f.terminal;
+  const owner = Object.values(store.load().hires).find((x) => x.session === now && x.name !== name);
+  if (!owner && clearedIn(sys, t, name, f.session)) {
+    store.update((d) => {
+      const x = d.hires[name];
+      if (!x) return;
+      Object.assign(x, { prevSession: x.session, session: now, state: "awake", sleepNow: false, sleepTurn: null, idleSeen: 0,
+        idleSince: null, idleTurn: null, sleepsAt: null, sleepRetryAt: null, lastError: null, needsYou: null, wokeAt: new Date().toISOString() });
+    });
+    sys.exec("hc", ["label", t, `hire.name=${name}`, `hire.session=${now}`]);
+    note("move", name, { session: now, terminal: t, from: f.session, reason: "clear" });
+    return "rebound";
+  }
+  store.update((d) => {
+    const x = d.hires[name];
+    if (x) Object.assign(x, { state: "asleep", terminal: null, card: null, sleepNow: false, sleepTurn: null, idleSeen: 0,
+      idleSince: null, idleTurn: null, sleepsAt: null, sleepRetryAt: null, sleptAt: new Date().toISOString(), sleptBy: "released" });
+  });
+  if (g?.labels?.["hire.name"] === name) sys.exec("hc", ["label", t, "hire.name=", "hire.session="]);
+  note("release", name, { session: f.session, terminal: t, runs: now, owner: owner?.name, why: `its terminal runs another session (${now.slice(0, 8)})` });
+  return "released";
+}
+
 // ── who (who / ficha) ──
 /** A hire by name, or by its session (whole or its first 8+ characters). */
 export function find(db, ref) {

@@ -256,6 +256,7 @@ export function sleepRequest(sys, { why, note, until, now = false }) {
   if (f.external) throw new Oops(`hire: ${f.name} runs outside Herdr; its own harness decides when it stops (hire stop ${f.name})`);
   const t = process.env.HC_TERMINAL_ID || f.terminal;
   const gate = S.runBeforeSleep(sys, f);
+  if (!gate.ok && gate.needs) attention.markFromGate(sys, { ...f, terminal: t }, gate.needs); // «te_toca: …»: its person has something to do
   if (!gate.ok) { store.update((d) => { d.hires[f.name].lastError = `before_sleep said no: ${gate.out}`; }); throw new Oops(`hire: not asleep yet, before_sleep said no: ${gate.out}`); }
   const ls = H.hcLs(sys);
   const a = until ? alarm(f.name, until, why || "wake up") : null;
@@ -269,6 +270,10 @@ export function sleepRequest(sys, { why, note, until, now = false }) {
 
 /** The daemon puts a hire to sleep once its turn has ended: card beside its terminal, then the terminal goes. */
 export function doSleep(sys, name) {
+  need(store.load(), name);
+  const own = ID.reconcile(sys, name); // a /clear or a relevo in its tab: never sleep (kill) a session that isn't its own
+  if (own === "rebound") { log(`${name}: its terminal runs a new session after a /clear; the name follows it, awake`); paintLive(); return null; }
+  if (own === "released") { log(`${name}: its terminal runs another session; let go of it (not killed), asleep with no terminal`); paintLive(); return null; }
   const f = need(store.load(), name);
   const place = f.terminal ? H.placeOf(sys, f.terminal) : null;
   if (!place) {
@@ -395,7 +400,7 @@ export function tick(sys, now = new Date()) {
         store.update((d) => { d.hires[name].state = "stopped"; });
         out.push(`${name}: its Claude ended (stopped)`);
       }
-      const z = S.idleStep(sys, name, { entry, ls, now, doSleep });
+      const z = S.idleStep(sys, name, { entry, ls, now, doSleep, owner: (n) => ID.reconcile(sys, n), needs: (h, q) => attention.markFromGate(sys, h, q, now) });
       if (z) out.push(z);
       if (store.waiting(name, { now }).length) {
         const r = reach(sys, name, now);

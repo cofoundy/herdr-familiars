@@ -42,7 +42,10 @@ Each key is read from the hire's record first, then from `~/.local/state/herdr-h
 - `idle_sleep` (minutes, off by default): an awake hire idle this long falls asleep by itself; `hire ls --json` shows
   `sleepsAt`, and the countdown starts again when someone writes to it (its `turn` changes).
 - `before_sleep` (a command run with `sh -c`, with `HIRE_SESSION` and `HIRE_NAME_OF`): must exit 0 before a hire sleeps;
-  if not, it stays awake with the output in `lastError` and is asked again in 5 minutes.
+  if not, it stays awake with the output in `lastError` and is asked again in 5 minutes. A line `te_toca: <what>` in
+  its output marks the hire as needing its person (❓, as a turn that asks), until the person writes to it.
+- Before a hire sleeps, its terminal must still run its session: after a `/clear` there the name follows the new
+  session; if another session runs there, the hire lets the terminal go (never kills it) and sleeps with no terminal.
 - A hire never sleeps while agents it started in its own terminal (`parent` in `hc ls`) are still working.
 - `card/<name>.txt` in the same folder: extra lines its card shows under "waiting for" (the first five, then "and N more").
 - `hire history <name> [--turns N] [--full] [--json]`: its last turns, read from its Claude Code transcript.
