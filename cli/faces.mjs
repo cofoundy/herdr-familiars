@@ -37,6 +37,7 @@ const NO_LABEL = new Set(["awake"]); // an awake hire's row shows its branch lik
  * then an awake hire keeps what it showed last (`last`). Working or blocked is never "needs you". */
 export function liveState(f, entry, last) {
   if (f.state === "asleep" || f.state === "falling" || f.state === "waking" || f.state === "stopped") return f.state;
+  if (f.external) return f.activity === "working" ? "working" : "awake"; // no terminal: its transcript says (external.mjs)
   const st = entry === undefined ? (last === "working" || last === "blocked" ? last : "idle") : R.terminalState(entry);
   if (st === "working") return "working";
   if (st === "blocked") return "blocked";
