@@ -1,6 +1,8 @@
 // The card of a sleeping hire (herdr-hires). It takes the hire's tab while it sleeps: no process,
 // just who it is, what it waits for, what wakes it and where it left off. Enter (or typing) wakes it right here;
 // h shows its last screen. The data comes from `hire card <name> --json`.
+// An external hire (one that runs outside Herdr, `hire attach --external`) keeps this card as its whole tab: where it
+// runs, whether it runs, what it is doing and its last words, with Start (Enter), Stop (s) and its conversation (h).
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, exec, appHome, props, nextCommand, readTextFile, watchFolder, run } from "herdr";
@@ -60,9 +62,30 @@ export default class HireCard extends View {
       try {
         const r = await this.hire(["wake", this.name]);
         if (r.code !== 0) throw new Error((r.stderr || r.stdout || "couldn't wake it").trim().split("\n").pop());
+        if (this.data?.external) { this.waking = false; await this.read(cx); } // it started elsewhere: show it running
       } catch (e) { this.error = String(e?.message ?? e); this.waking = false; }
       cx.notify();
     });
+  }
+
+  stop(cx) {
+    if (!this.data?.external?.canStop || this.stopping) return;
+    this.stopping = true;
+    this.error = null;
+    cx.spawn(async (cx) => {
+      try {
+        const r = await this.hire(["stop", this.name]);
+        if (r.code !== 0) throw new Error((r.stderr || r.stdout || "couldn't stop it").trim().split("\n").pop());
+        await this.read(cx);
+      } catch (e) { this.error = String(e?.message ?? e); }
+      this.stopping = false;
+      cx.notify();
+    });
+  }
+
+  history() {
+    if (!this.cli) return;
+    run("pane.split", { direction: "down", argv: ["/bin/sh", "-c", 'exec "$0" "$1" history "$2" --turns 30 | less -R', this.cli.node, this.cli.cli, this.name] });
   }
 
   screen() {
@@ -71,9 +94,11 @@ export default class HireCard extends View {
   }
 
   key(e, cx) {
-    const a = keyAction(e);
+    const a = keyAction(e, { external: Boolean(this.data?.external) });
     if (a === "wake") this.wake(cx);
     else if (a === "screen") this.screen();
+    else if (a === "stop") this.stop(cx);
+    else if (a === "history") this.history();
     cx.notify();
   }
 
@@ -113,12 +138,13 @@ export default class HireCard extends View {
     const sceneH = sc ? sceneW / sc.ratio : 0;
     const z = (dx, size, period, rise) => div().absolute().left(dx).top(0).text_size(size).font_semibold().text_color(color)
       .loop("top", { from: 0, to: -rise, period, easing: "ease-in-out" }).loop("opacity", { from: 0.15, to: 1, period: period / 2 }).child("z");
+    const x = d.external; // runs outside Herdr: no Zzz while it runs
     const room = sc && div().relative().w(sceneW).h(sceneH).flex_none()
       .child(image(sc.rel).absolute().left(0).top(0).w(sceneW).h(sceneH))
-      .when(!this.waking, (el) => el.child(div().absolute().left(sc.head[0] * sceneW).top(sc.head[1] * sceneH).w(0).h(0)
+      .when(!this.waking && !(x && x.running !== false), (el) => el.child(div().absolute().left(sc.head[0] * sceneW).top(sc.head[1] * sceneH).w(0).h(0)
         .child(z(0, 18, 2600, 12)).child(z(16, 25, 3200, 16)).child(z(36, 33, 3800, 22))));
 
-    const status = this.waking ? "Waking up…" : d.since ? `Asleep since ${d.since}` : "Asleep";
+    const status = x ? (this.waking ? "Starting…" : this.stopping ? "Stopping…" : x.status) : this.waking ? "Waking up…" : d.since ? `Asleep since ${d.since}` : "Asleep";
     const alarms = d.alarms ?? [];
     const lines = d.lines ?? [];
     const info = v_flex().w(infoW).flex_none().gap(14)
@@ -127,23 +153,36 @@ export default class HireCard extends View {
           .child(div().text_size(26).font_semibold().child(d.name))
           .child(div().px(10).py(3).rounded(999).bg(color + "24").border(1).border_color(color + "55").text_size(12).text_color(t.foreground).child(status)))
         .when(Boolean(d.about), (el) => el.child(text(d.about, t.muted, 13.5))))
-      .when(Boolean(d.why) || lines.length > 0, (el) => el.child(section("WAITING FOR", v_flex().gap(4)
+      .when(Boolean(x), (el) => el.child(section("RUNS OUTSIDE HERDR", v_flex().gap(6)
+        .child(text(x.where, t.foreground, 13.5))
+        .when(Boolean(x.twin), (y) => y.child(text(`Also open in Herdr (${x.twin}): two copies of one agent. Close one.`, t.blocked, 12.5)))
+        .when(Boolean(x.lastError), (y) => y.child(text(x.lastError, t.blocked, 12.5))))))
+      .when(Boolean(x?.said), (el) => el.child(section(`LAST SAID${x.saidAt ? ` · ${x.saidAt}` : ""}`,
+        div().px(12).py(9).rounded(8).bg(color + "10").border(1).border_color(color + "40").text_size(12.5).text_color(t.muted).child(x.said))))
+      .when(!x && (Boolean(d.why) || lines.length > 0), (el) => el.child(section("WAITING FOR", v_flex().gap(4)
         .when(Boolean(d.why), (x) => x.child(text(d.why, t.foreground, 13.5)))
         // lines a layer above leaves in card/<name>.txt (who it listens to, on which channel, what is pending)
         .children(lines.map((l) => text(l, t.muted, 12.5)))
         .when(d.moreLines > 0, (x) => x.child(text(`and ${d.moreLines} more`, t.dim, 12))))))
-      .child(section("WAKES WHEN", v_flex().gap(6)
+      .when(Boolean(x) && lines.length > 0, (el) => el.child(section("LISTENS TO", v_flex().gap(4)
+        .children(lines.map((l) => text(l, t.muted, 12.5))))))
+      .when(!x || alarms.length > 0 || x.canTell, (el) => el.child(section(x ? "REACHES IT" : "WAKES WHEN", v_flex().gap(6)
         .children(alarms.map((a) => chip("alarm", `${a.at}${a.text ? ` · ${a.text}` : ""}`, true)))
-        .child(chip("mail", `Someone writes to it · hire tell ${d.name} "…"`, false))
-        .when(Boolean(d.webhook), (el) => el.child(chip("bolt", `A webhook hits · POST ${d.webhook}`, false)))))
-      .when(Boolean(d.note), (el) => el.child(section("LEFT OFF AT",
+        .when(!x || x.canTell, (y) => y.child(chip("mail", `Someone writes to it · hire tell ${d.name} "…"`, false)))
+        .when(Boolean(d.webhook), (y) => y.child(chip("bolt", `A webhook hits · POST ${d.webhook}`, false))))))
+      .when(!x && Boolean(d.note), (el) => el.child(section("LEFT OFF AT",
         div().px(12).py(9).rounded(8).bg(color + "10").border(1).border_color(color + "40").text_size(12.5).text_color(t.muted).child(d.note))))
       .when(d.waiting > 0, (el) => el.child(text(`${d.waiting} message${d.waiting === 1 ? "" : "s"} waiting: waking up…`, t.working)))
       .when(Boolean(this.error), (el) => el.child(text(this.error, t.blocked)))
-      .child(h_flex().gap(10)
+      .when(!x, (el) => el.child(h_flex().gap(10)
         .child(button("hire-wake", "Wake now", "⏎", true, (cx) => this.wake(cx)))
         .child(button("hire-screen", "See its last screen", "h", false, () => this.screen())))
-      .child(text("Asleep: no process, zero tokens. Its whole conversation comes back when it wakes.", t.dim, 11.5));
+        .child(text("Asleep: no process, zero tokens. Its whole conversation comes back when it wakes.", t.dim, 11.5)))
+      .when(Boolean(x), (el) => el.child(h_flex().gap(10)
+        .when(x.canStart && x.running !== true, (y) => y.child(button("hire-start", "Start", "⏎", true, (cx) => this.wake(cx))))
+        .when(x.canStop && x.running !== false, (y) => y.child(button("hire-stop", "Stop", "s", false, (cx) => this.stop(cx))))
+        .child(button("hire-history", "Read its conversation", "h", false, () => this.history())))
+        .child(text("It runs in its own harness: Herdr shows it and never opens a second copy of it.", t.dim, 11.5)));
 
     const body = wide
       // the room stays centered in the pane; the text beside it scrolls when the pane is short

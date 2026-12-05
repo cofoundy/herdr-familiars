@@ -9,6 +9,7 @@ import * as store from "./store.mjs";
 import * as R from "./rules.mjs";
 import { scene } from "./scene.mjs";
 import * as H from "./herdr.mjs";
+import * as X from "./external.mjs";
 import * as attention from "./attention.mjs";
 import * as S from "./sleep.mjs";
 import * as W from "./wake.mjs";
@@ -228,7 +229,8 @@ export function adopt(sys, { name, about }) {
 export function tell(sys, name, text, { from, kind = "message" } = {}) {
   if (!String(text ?? "").trim()) throw new Oops("hire: nothing to say (hire tell <name> \"...\")");
   const db = store.load();
-  need(db, name);
+  const to = need(db, name);
+  if (to.external && !to.external.tell) throw new Oops(`hire: ${name} runs outside Herdr${to.external.where ? ` (${to.external.where})` : ""} and has no tell command: reach it there, or attach it again with --tell "<command>"`);
   const sender = from || me(db)?.name || process.env.USER || "someone";
   store.post(name, { from: sender, kind, text });
   const r = reach(sys, name);
@@ -249,6 +251,8 @@ export function alarm(name, at, text) {
   const when = R.parseWhen(at);
   if (!when) throw new Oops(`hire: I can't read the time "${at}" (use +30m, +2h, +1d, 09:30 or an ISO date)`);
   const a = { id: crypto.randomBytes(4).toString("hex"), at: when.toISOString(), text: text || "wake up" };
+  const x = need(store.load(), name).external;
+  if (x && !x.tell) throw new Oops(`hire: ${name} runs outside Herdr and has no tell command, so an alarm couldn't reach it: attach it again with --tell "<command>"`);
   store.update((db) => { need(db, name).alarms = [...(db.hires[name].alarms ?? []), a]; });
   ensureDaemon();
   return a;
@@ -259,6 +263,7 @@ export function sleepRequest(sys, { why, note, until, now = false }) {
   const db = store.load();
   const f = me(db);
   if (!f) throw new Oops("hire: this session isn't a hire. Make it one first: hire adopt <name> --about \"...\"");
+  if (f.external) throw new Oops(`hire: ${f.name} runs outside Herdr; its own harness decides when it stops (hire stop ${f.name})`);
   const t = process.env.HC_TERMINAL_ID || f.terminal;
   const gate = S.runBeforeSleep(sys, f);
   if (!gate.ok) { store.update((d) => { d.hires[f.name].lastError = `before_sleep said no: ${gate.out}`; }); throw new Oops(`hire: not asleep yet, before_sleep said no: ${gate.out}`); }
@@ -320,6 +325,7 @@ export function claimWake(name, now = Date.now()) {
 }
 
 export function wake(sys, name, { claimed = false } = {}) {
+  if (store.load().hires[name]?.external) return X.start(sys, name); // one incarnation: its own harness starts it
   if (!claimed && !claimWake(name)) throw new Oops(`hire: ${name} is already waking up`);
   try {
     return wakeNow(sys, name);
@@ -365,6 +371,11 @@ export function tick(sys, now = new Date()) {
       if (due.length) out.push(`${name}: ${due.length} alarm(s)`);
       const f = store.load().hires[name];
       if (!f) continue;
+      if (f.external) { // runs outside Herdr: followed, never opened, put to sleep or called ended here
+        out.push(...X.step(sys, name, now));
+        if (store.load().hires[name]?.state !== f.state) paintLive();
+        continue;
+      }
       if (f.state === "waking" && f.opening) { out.push(...W.openingStep(sys, name, now)); continue; }
       SG.showSign(sys, f, now);
       const entry = f.terminal ? ls[f.terminal] : null;

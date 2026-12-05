@@ -14,6 +14,7 @@ import { notify } from "./service.mjs";
 import * as attention from "./attention.mjs";
 import * as A from "./actions.mjs";
 import { Oops } from "./oops.mjs";
+import * as X from "./external.mjs";
 
 export function debounceOf(f, cfg = store.config()) {
   const v = Number(f.debounce ?? cfg.debounce_s ?? 0);
@@ -58,6 +59,7 @@ export function reachHire(sys, name, now = new Date()) {
   if (!f) throw new Oops(`hire: nobody is called "${name}"`);
   const msgs = store.waiting(name);
   if (!msgs.length) return { name, did: "nothing" };
+  if (f.external) return X.reach(sys, name, now); // runs outside Herdr: through its tell command, never a terminal
   if (f.state === "waking") {
     // an opening wake owns the hire until its Claude is ready (the daemon's opening step delivers); a claim with no
     // terminal yet that is older than WAKING_S crashed, and may be taken over

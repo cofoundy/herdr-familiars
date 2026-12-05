@@ -12,6 +12,7 @@ import { realSys } from "./herdr.mjs";
 import * as S from "./service.mjs";
 import { repair } from "./repair.mjs";
 import * as P from "./plug.mjs";
+import * as X from "./external.mjs";
 
 const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asleep until there's work
 
@@ -38,6 +39,11 @@ const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asl
   hire screen <name>                    its last screen before it fell asleep
   hire history <name> [--turns N] [--full] [--json]
                                         its last turns, read from its Claude Code conversation
+  hire attach <name> --external --dir D [--claude-config C] [--status CMD] [--start CMD] [--stop CMD]
+             [--tell CMD] [--where TEXT] [--about A] [--group G]
+                                        an agent that runs outside Herdr (a service, a chat bridge) shows here as
+                                        its hire: space, face, card; Herdr never opens a second copy of it
+  hire stop <name>                      stop an external hire (its --stop command)
   hire attend [hires|all]               who gets "needs you" and the usage-limit resume: hires, or every Claude
   hire attention [--json]               who needs you, what is stuck, which usage limits wait for their reset
   hire notify <text…>                   a system notification (what the daemon uses for stuck messages)
@@ -238,7 +244,8 @@ async function main(argv) {
       const f = store.load().hires[pos[0]];
       if (!f) { console.log(JSON.stringify({ missing: true, name: pos[0] })); return 0; }
       A.ensureDaemon();
-      console.log(JSON.stringify(Sleep.withCardLines(R.cardView(f, { face: A.faces(f.name).asleepRel, scene: A.scenes(f.name, f.about), waiting: store.waiting(f.name).length, webhook: webhookUrl() }), f.name)));
+      const view = Sleep.withCardLines(R.cardView(f, { face: A.faces(f.name)[f.external && f.state !== "asleep" ? "awakeRel" : "asleepRel"], scene: A.scenes(f.name, f.about), waiting: store.waiting(f.name).length, webhook: webhookUrl() }), f.name);
+      console.log(JSON.stringify(f.external ? { ...view, ...X.cardExtra(f) } : view));
       return 0;
     }
     case "roster": { // read by the sidebar mod
@@ -316,6 +323,26 @@ async function main(argv) {
       await new Promise((r) => setTimeout(r, 300));
       A.ensureDaemon();
       console.log(`webhook on: POST ${webhookUrl()}/tell/<name>\n\n  curl -X POST ${webhookUrl()}/tell/<name> -H "Authorization: Bearer ${c.webhook.token}" -d "the build is green"\n\nThe token is in ${store.paths().config}.`);
+      return 0;
+    }
+    case "attach": {
+      if (!pos[0] || !opt.external) throw new A.Oops("hire attach <name> --external --dir D [--claude-config C] [--status CMD] [--start CMD] [--stop CMD] [--tell CMD] [--where TEXT]");
+      const f = X.attach(sys, { name: pos[0], dir: str(opt.dir), config: str(opt["claude-config"]), status: str(opt.status), start: str(opt.start), stop: str(opt.stop),
+        tell: str(opt.tell), where: str(opt.where), about: str(opt.about), group: str(opt.group) });
+      A.faces(f.name);
+      A.paintLive();
+      A.ensureDaemon();
+      for (const l of X.step(sys, f.name)) A.log(l);
+      const x = f.external;
+      console.log(`${f.name} runs outside Herdr${x.where ? ` (${x.where})` : ""} and shows here as a hire${f.card ? " with its card" : ""}.`
+        + `\n  state: ${x.status ? "from its status command" : "unknown (no --status)"} · conversation: ${f.session ? `session ${f.session}` : "none found yet"}${x.config ? ` in ${x.config}` : ""}`
+        + `\n  ${x.tell ? `hire tell ${f.name} "…" reaches it through its tell command` : "no --tell: messages and alarms can't reach it from here"} · ${x.start ? `hire wake ${f.name} starts it` : "no --start"} · ${x.stop ? `hire stop ${f.name} stops it` : "no --stop"}`);
+      return 0;
+    }
+    case "stop": {
+      if (!pos[0]) throw new A.Oops("hire stop <name>");
+      console.log(X.stop(sys, pos[0]));
+      A.paintLive();
       return 0;
     }
     case "attend": {
