@@ -320,7 +320,12 @@ export function claimWake(name, now = Date.now()) {
 }
 
 export function wake(sys, name, { claimed = false } = {}) {
-  if (store.load().hires[name]?.external) return X.start(sys, name); // one incarnation: its own harness starts it
+  const db = store.load();
+  if (!db.hires[name]) { // not "already waking up": there is nobody to wake
+    const known = Object.keys(db.hires);
+    throw new Oops(`hire: no hire named ${name}${known.length ? ` (there is ${known.join(", ")})` : ". Make one: hire new <name>"}`);
+  }
+  if (db.hires[name].external) return X.start(sys, name); // one incarnation: its own harness starts it
   if (!claimed && !claimWake(name)) throw new Oops(`hire: ${name} is already waking up`);
   try {
     return wakeNow(sys, name);
