@@ -224,6 +224,7 @@ async function main(argv) {
       if (!pos[0]) throw new A.Oops("hire wake <name>");
       const t = A.wake(sys, pos[0]);
       const st = store.load().hires[pos[0]]?.state;
+      if (opt.json) { console.log(JSON.stringify({ name: pos[0], terminal: t ?? null, state: st ?? null })); return 0; }
       console.log(st === "waking" ? `${pos[0]} is waking up in ${t}` : `${pos[0]} is awake (${t})`);
       return 0;
     }
