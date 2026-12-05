@@ -82,6 +82,7 @@ Config (`~/.local/state/herdr-hires/config.json`), one key per line:
 - `debounce_s`: seconds a sleeping hire waits after the first message so a burst is one wake (per hire: `debounce`, `adopt --debounce`); 0 = at once.
 - `alarm_note`: the line, with `{list}`, that tells a hire woken by an alarm which alarms are still set (a plain hire gets it only with this key).
 - `face_cmd`: draws each hire's face in spacebar's sidebar; run with `sh -c`, with `HIRE_NAME_OF` and `HIRE_STATE` (needs_you, blocked, working, waking, awake, falling, asleep, stopped); it prints a path or an svg. Without it, the engine's cubes. The labels follow `sign.lang`.
+- `listens_file` (default `listens.jsonl` in the store), `after_write` (run with `sh -c` after each write, e.g. a sync), `machine` (this box's name in it; default the hostname), `listen_days` (default 21), `wait_note` (`{for} {how}{why}.{last}`).
 
 ## One name, one session
 
@@ -96,8 +97,6 @@ hire adopt pm --session <id> --dir D --relevo --why "moved to the new box"   # m
   Every bind, move and refusal goes to `identity.jsonl` in the store.
 - A hire whose tab is gone wakes in its own space; with the app not answering, still in its own (never a new one); if
   its space is gone, in one with its name.
-
-- `listens_file` (default `listens.jsonl` in the store), `after_write` (run with `sh -c` after each write, e.g. a sync), `machine` (this box's name in it; default the hostname), `listen_days` (default 21), `wait_note` (`{for} {how}{why}.{last}`).
 
 ## Listens, hours, meetings and waiting on another tab
 
