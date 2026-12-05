@@ -155,31 +155,43 @@ function transcriptOf(session) {
 
 const textOf = (c) => (typeof c === "string" ? c : (Array.isArray(c) ? c : []).filter((x) => x?.type === "text").map((x) => x.text ?? "").join("\n"));
 
-/** The last `n` turns with text (no tools, no meta, no <tags>), oldest first. `width` cuts each one; 0 keeps it whole. */
-export function lastTurns(session, { n = 6, tail = 524_288, width = 400 } = {}) {
-  const file = session && transcriptOf(session);
-  if (!file) return [];
-  let lines = [];
+// a line typed by `hc send` from another terminal (the daemon delivering, another agent) arrives wrapped like this
+const HC_WRAP = /^<hc from="[^"]*">([\s\S]*)<\/hc>$/;
+
+function readTail(file, size, len) {
+  const fd = fs.openSync(file, "r");
   try {
-    const size = fs.statSync(file).size;
-    const fd = fs.openSync(file, "r");
-    const len = Math.min(size, tail);
     const buf = Buffer.alloc(len);
     fs.readSync(fd, buf, 0, len, size - len);
-    fs.closeSync(fd);
-    lines = buf.toString("utf8").split("\n");
-  } catch { return []; }
-  const out = [];
-  for (const ln of lines) {
-    let r;
-    try { r = JSON.parse(ln); } catch { continue; } // the first line of a tail is usually cut
-    if ((r.type !== "user" && r.type !== "assistant") || r.isMeta) continue;
-    const x = textOf(r.message?.content).trim();
-    if (!x || x.startsWith("<")) continue;
-    const s = width ? (x.length > width ? `${x.slice(0, width - 1)}…` : x) : x;
-    out.push({ who: r.type === "user" ? "you" : "claude", text: s, at: r.timestamp ?? null });
+    return buf.toString("utf8").split("\n");
+  } finally { fs.closeSync(fd); }
+}
+
+/** The last `n` turns with text (no tools, no meta, no <tags>), oldest first. `width` cuts each one; 0 keeps it whole.
+ * Reads the end of the file, and more of it while it has fewer than `n` turns: a fresh session can open with
+ * hundreds of KB of context before its first prompt (measured 2026-12-04: 638 KB for a two-line conversation). */
+export function lastTurns(session, { n = 6, tail = 524_288, width = 400, most = 16 * 1024 * 1024 } = {}) {
+  const file = session && transcriptOf(session);
+  if (!file) return [];
+  let size;
+  try { size = fs.statSync(file).size; } catch { return []; }
+  for (let len = Math.min(size, tail); ; len = Math.min(size, len * 4)) {
+    let lines;
+    try { lines = readTail(file, size, len); } catch { return []; }
+    const out = [];
+    for (const ln of lines) {
+      let r;
+      try { r = JSON.parse(ln); } catch { continue; } // the first line of a tail is usually cut
+      if ((r.type !== "user" && r.type !== "assistant") || r.isMeta) continue;
+      let x = textOf(r.message?.content).trim();
+      const wrapped = r.type === "user" && x.match(HC_WRAP);
+      if (wrapped) x = wrapped[1].trim();
+      if (!x || x.startsWith("<")) continue;
+      const s = width ? (x.length > width ? `${x.slice(0, width - 1)}…` : x) : x;
+      out.push({ who: r.type === "user" ? "you" : "claude", text: s, at: r.timestamp ?? null });
+    }
+    if (out.length >= n || len >= size || len >= most) return out.slice(-n);
   }
-  return out.slice(-n);
 }
 
 /** `hire history` as text: one block per turn. */

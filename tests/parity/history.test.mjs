@@ -38,7 +38,7 @@ transcript("-code-app", "s-scout", [
   row("user", "meta stuff", { isMeta: true }),
   row("system", "not a turn"),
   row("assistant", [{ type: "text", text: "x".repeat(500) }]),
-  row("user", "thanks"),
+  row("user", '<hc from="t9 hire-daemon">📨 ana: thanks</hc>'),
   row("assistant", "Green on main.", { at: "2026-12-04T19:05:00.000Z" }),
 ]);
 store.update((d) => { d.hires.scout = { name: "scout", session: "s-scout", state: "asleep", alarms: [] }; });
@@ -50,16 +50,22 @@ test("the last turns with text, oldest first, from the newest copy of the transc
   assert.equal(turns[1].text, "Checking.");
   assert.equal(turns[2].text.length, 400);
   assert.ok(turns[2].text.endsWith("…"));
-  assert.equal(S.lastTurns("s-scout", { n: 2 }).map((t) => t.text).join("|"), "thanks|Green on main.");
+  assert.equal(S.lastTurns("s-scout", { n: 2 }).map((t) => t.text).join("|"), "📨 ana: thanks|Green on main.");
   assert.equal(S.lastTurns("s-scout", { width: 0 })[2].text.length, 500);
   assert.deepEqual(S.lastTurns("nobody"), []);
+});
+
+test("a short conversation after a big opening keeps its first turn; a line typed by hc send counts", () => {
+  const big = row("user", [{ type: "tool_result", content: "y".repeat(700_000) }]); // context a fresh session opens with
+  transcript("-big", "s-big", [big, row("user", "first prompt"), row("assistant", "hello")]);
+  assert.deepEqual(S.lastTurns("s-big").map((t) => t.text), ["first prompt", "hello"]);
 });
 
 test("hire history prints them; --turns, --json", () => {
   const run = (...a) => spawnSync(process.execPath, [CLI, "history", ...a], { encoding: "utf8", env: process.env });
   const r = run("scout", "--turns", "2");
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout, "▶ you  2026-12-04 19:00\nthanks\n\n● claude  2026-12-04 19:05\nGreen on main.\n");
+  assert.equal(r.stdout, "▶ you  2026-12-04 19:00\n📨 ana: thanks\n\n● claude  2026-12-04 19:05\nGreen on main.\n");
   const j = JSON.parse(run("scout", "--json").stdout);
   assert.equal(j.turns.length, 5);
   assert.equal(j.session, "s-scout");
