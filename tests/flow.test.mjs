@@ -118,6 +118,7 @@ test("an alarm rings: a sleeping hire wakes with it", () => {
   A.tick(h.sys, new Date(Date.now() + 62e3));
   assert.equal(get("clock").state, "awake");
   assert.match(h.sent.at(-1)[1], /^⏰ alarm: nothing yet/);
+  assert.equal(get("clock").lastWake.kind, "alarm", "the sidebar can say its alarm woke it");
   A.forget(h.sys, "clock");
 });
 
@@ -189,4 +190,10 @@ test("a store from before the rename (herdr-familiars) is read as hires", () => 
   fs.writeFileSync(db, JSON.stringify({ version: 1, familiars: { old: { name: "old", state: "asleep" } } }));
   assert.equal(store.load().hires.old.state, "asleep");
   if (keep === null) fs.rmSync(db); else fs.writeFileSync(db, keep);
+});
+
+test("setup counts as done only while its mods are in place (a reinstall can remove them)", () => {
+  const mods = path.join(process.env.HERDR_APP_HOME, "mods");
+  for (const m of [A.CARD_MOD, A.ROSTER_MOD]) fs.rmSync(path.join(mods, m), { recursive: true, force: true });
+  assert.equal(A.setupIntact(), false);
 });

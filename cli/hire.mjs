@@ -54,6 +54,8 @@ const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asl
   hire attention [--json]               who needs you, what is stuck, which usage limits wait for their reset
   hire notify <text…>                   a system notification (what the daemon uses for stuck messages)
   hire webhook on [--port N] [--host H] | off   let anything POST /tell/<name>
+  hire you [name]                       the name your messages carry (default: your login)
+  hire sidebar [off]                    the Hires list in Herdr's sidebar (setup adds it once)
   hire setup                            install the card into Herdr and the hire command
   hire daemon status|stop [--json]      the small process that rings alarms and puts hires to sleep
   hire daemon on [--dry-run] | off      run it as a user service (launchd, systemd, Task Scheduler): it starts
@@ -198,7 +200,7 @@ async function main(argv) {
     case "tell": case "send": {
       const [name, ...words] = pos;
       if (!name) throw new A.Oops("hire tell <name> <message…>");
-      let text = words.join(" ");
+      let text = [...words, ...rest].join(" "); // after `--` the message is taken as is (it may start with a dash)
       if (!text && !process.stdin.isTTY) text = fs.readFileSync(0, "utf8");
       const env = envOf(opt.env);
       if (opt.json) { // a layer's tell: saved under the lock and back at once; the daemon delivers it
@@ -234,6 +236,7 @@ async function main(argv) {
       if (!pos[0]) throw new A.Oops("hire wake <name>");
       const t = A.wake(sys, pos[0]);
       const st = store.load().hires[pos[0]]?.state;
+      if (opt.json) { console.log(JSON.stringify({ name: pos[0], terminal: t ?? null, state: st ?? null })); return 0; }
       console.log(st === "waking" ? `${pos[0]} is waking up in ${t}` : `${pos[0]} is awake (${t})`);
       return 0;
     }
@@ -392,6 +395,12 @@ async function main(argv) {
       console.log(`webhook on: POST ${webhookUrl()}/tell/<name>\n\n  curl -X POST ${webhookUrl()}/tell/<name> -H "Authorization: Bearer ${c.webhook.token}" -d "the build is green"\n\nThe token is in ${store.paths().config}.`);
       return 0;
     }
+    case "you": { // the name your messages carry, from the card or \`hire tell\`
+      const c = store.config();
+      if (pos[0]) { c.you = pos[0]; store.saveConfig(c); }
+      console.log(c.you || process.env.USER || "someone");
+      return 0;
+    }
     case "attend": {
       const c = store.config();
       if (pos[0] === "all" || pos[0] === "hires") { c.attend = pos[0]; store.saveConfig(c); if (pos[0] === "all") A.ensureDaemon(); }
@@ -421,7 +430,8 @@ async function main(argv) {
     case "hook": { // Claude Code SessionStart: keep the card current and the daemon alive; never fails, prints nothing
       try {
         const inst = A.installedVersion();
-        if (!inst || inst.version !== A.version() || inst.cli !== A.CLI) { A.setup(sys, { quiet: true }); A.paintLive(); } // a new version may draw new faces
+        // a new version may draw new faces; a reinstall may have removed the mods or the command
+        if (!inst || inst.version !== A.version() || inst.cli !== A.CLI || !A.setupIntact()) { A.setup(sys, { quiet: true }); A.paintLive(); }
         if (Object.keys(store.load().hires).length || attention.wanted()) A.ensureDaemon();
       } catch (e) { A.log(`hook: ${e.message}`); }
       return 0;

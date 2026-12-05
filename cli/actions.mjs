@@ -234,7 +234,7 @@ export function tell(sys, name, text, { from, kind = "message" } = {}) {
   if (!String(text ?? "").trim()) throw new Oops("hire: nothing to say (hire tell <name> \"...\")");
   const db = store.load();
   need(db, name);
-  const sender = from || me(db)?.name || process.env.USER || "someone";
+  const sender = from || me(db)?.name || store.config().you || process.env.USER || "someone";
   store.post(name, { from: sender, kind, text });
   const r = reach(sys, name);
   ensureDaemon();
@@ -468,4 +468,11 @@ export function installedVersion() {
   try {
     return JSON.parse(fs.readFileSync(path.join(store.appHome(), "data", "hires", "cli.json"), "utf8"));
   } catch { return null; }
+}
+
+/** Is what setup puts in place still there? A reinstall or a cleanup can remove the mods or the command
+ * while cli.json still names this version. */
+export function setupIntact() {
+  const app = store.appHome();
+  return [CARD_MOD, ROSTER_MOD].every((m) => fs.existsSync(path.join(app, "mods", m, "main.js"))) && fs.existsSync(SHIM);
 }

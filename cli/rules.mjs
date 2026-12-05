@@ -61,7 +61,7 @@ export function identityPrompt(f, cli = "hire") {
     f.about ? `What you do: ${oneLine(f.about, 600)}` : "",
     `People and other agents reach you by name (\`${cli} tell ${f.name} "..."\`); their messages arrive as a line starting with 📨, ⏰ (an alarm) or 🪝 (a webhook).`,
     `When you are done and only waiting for something, put yourself to sleep: \`${cli} sleep --why "<what you wait for>" --note "<where you left off>"\` (add \`--until <time>\` to be woken at a time). Asleep you hold no memory and spend no tokens; you wake up right here, with this whole conversation, when someone writes to you or your alarm rings.`,
-    `Answer a person right here, in your tab: they read it here. Use \`${cli} tell\` only to reach another hire. Reply in the language of the message that woke you.`,
+    `Answer a person right here, in your tab: they read it here. Use \`${cli} tell\` only to reach another hire. Reply in the language of the message that woke you. People write to you from your card in Herdr's Hires list, so never tell a person to run a command to reach you.`,
     `To set an alarm without sleeping: \`${cli} alarm ${f.name} --at <time> "<what to do>"\`. To talk to another hire: \`${cli} tell <name> "..."\`. To see them all: \`${cli} ls\`.`,
   ].filter(Boolean).join(" ");
 }
@@ -122,6 +122,23 @@ export function ago(iso, now = new Date()) {
 }
 
 /** One hire as the sidebar lists it. The mod lays the live agent status (working, needs you) over `state`. */
+/** What woke it last, in a few words: "its alarm rang", "sam wrote", "a webhook hit", "woken by hand". */
+export function wokeBy(w) {
+  if (!w) return "";
+  if (w.kind === "alarm") return "its alarm rang";
+  if (w.kind === "webhook") return w.from && w.from !== "webhook" ? `${w.from} pinged it` : "a webhook pinged it";
+  if (w.kind === "hand") return "woken by hand";
+  return w.from ? `${w.from} wrote` : "a message came";
+}
+
+/** While you were away: it woke since it last slept for more than a moment, within the last day. */
+export function awayOf(f, now = new Date()) {
+  const w = f.lastWake;
+  if (!w || f.state !== "asleep" || !f.sleptAt) return null;
+  if (now - new Date(w.at) > 24 * 3600e3) return null;
+  return { when: shortTime(w.at, now)?.replace(/^today /, "") ?? "", why: wokeBy(w), did: f.note || "" };
+}
+
 export function rosterView(f, extra = {}, now = new Date()) {
   const next = alarmsOf(f)[0];
   const asleep = f.state === "asleep";
@@ -139,12 +156,14 @@ export function rosterView(f, extra = {}, now = new Date()) {
     space: f.space ?? null,
     tab: f.tab ?? null,
     waiting: extra.waiting ?? 0,
+    away: awayOf(f, now),
+    dir: f.dir ?? null,
   };
 }
 
 /** What the card of a sleeping hire shows. */
 export function cardView(f, extra = {}, now = new Date()) {
-  const wakes = [`someone writes to it: hire tell ${f.name} "…"`];
+  const wakes = [`someone writes to it, here or from the Hires list`];
   for (const a of alarmsOf(f)) {
     wakes.unshift(`⏰ ${shortTime(a.at, now) ?? a.at}${a.text ? ` · ${oneLine(a.text, 80)}` : ""}`);
   }

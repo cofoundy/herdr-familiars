@@ -181,3 +181,26 @@ test("toolkit#375 fila 9: the OSC 7501 record has the fields Claude Code writes 
   assert.equal(att.osc7501("clear").toString(), "\x1b]7501;state=clear\x07");
   assert.ok(att.isOurs({ state: "blocked", msg: "❓ x" }) && !att.isOurs({ state: "blocked", msg: "input needed" }));
 });
+
+test("toolkit#375 fila 9: attend \"all\" never looks after another box's terminal (arch/…): that box's own engine does", () => {
+  const { h } = fresh("solo2");
+  const local = h.other("tb-r", { status: "done", turn: 2, argv: ["claude", "--resume", "sess-remote"] });
+  const remote = `arch/${local}`;
+  h.terminals[remote] = { ...h.terminals[local], address: remote };
+  delete h.terminals[local];
+  transcript("sess-remote", [said("Should I deploy?")]);
+  setAttend("all");
+  try {
+    pass(h);
+    assert.equal(h.osc.filter(([t]) => t === remote || t === local).length, 0);
+    assert.equal(store.load().attention?.needs?.[remote], undefined);
+  } finally { setAttend("hires"); }
+});
+
+test("toolkit#375 fila 24: hire wake --json says the terminal, for go and myturn to focus it", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const cli = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "cli", "hire.mjs");
+  const r = spawnSync(process.execPath, [cli, "wake", "nobody-here", "--json"], { encoding: "utf8", env: { ...process.env, HIRES_NO_DAEMON: "1" } });
+  assert.notEqual(r.status, 0); // nobody by that name: an error, never a fake terminal
+});
