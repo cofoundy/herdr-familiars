@@ -20,6 +20,7 @@ process.env.HIRES_NO_DAEMON = "1";
 const A = await import("../../cli/actions.mjs");
 const store = await import("../../cli/store.mjs");
 const att = await import("../../cli/attention.mjs");
+const S = await import("../../cli/service.mjs");
 const LIMIT = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "fixtures", "limit-weekly.txt"), "utf8");
 
 const get = (n) => store.load().hires[n];
@@ -116,15 +117,18 @@ test("toolkit#375 fila 10: stuck_remind_min 0 notifies once and never again", ()
   } finally { const c = store.config(); delete c.stuck_remind_min; store.saveConfig(c); }
 });
 
-test("toolkit#375 fila 10: hire notify shows a system notification on each platform (notify)", () => {
+test("toolkit#375 fila 10: hire notify shows a system notification on each platform — the one notify of service.mjs (notify, toast_windows)", () => {
   const calls = [];
   const sys = (platform) => ({ platform, exec: (cmd, args) => { calls.push([cmd, ...args]); return { code: 0, stdout: "", stderr: "" }; } });
-  assert.ok(att.notify(sys("darwin"), "a \"quoted\"\nline", "hire"));
+  assert.ok(S.notify(sys("darwin"), "a \"quoted\"\nline", { title: "hire" }));
   assert.deepEqual(calls.at(-1), ["osascript", "-e", 'display notification "a \\"quoted\\" line" with title "hire"']);
-  assert.ok(att.notify(sys("linux"), "hello"));
+  assert.ok(S.notify(sys("linux"), "hello"));
   assert.deepEqual(calls.at(-1), ["notify-send", "hire", "hello"]);
-  assert.ok(att.notify(sys("win32"), "hello"));
+  assert.ok(S.notify(sys("win32"), "hello"));
   assert.equal(calls.at(-1)[0], "powershell");
   assert.match(Buffer.from(calls.at(-1).at(-1), "base64").toString("utf16le"), /<text>hello<\/text>/);
-  assert.equal(att.notify(sys("linux"), "   "), false, "nothing to say");
+  assert.equal(S.notify(sys("linux"), "   "), false, "nothing to say");
+  store.saveConfig({ ...store.config(), notify_title: "Acme" });
+  try { S.notify(sys("linux"), "x"); assert.deepEqual(calls.at(-1), ["notify-send", "Acme", "x"], "notify_title"); }
+  finally { const c = store.config(); delete c.notify_title; store.saveConfig(c); }
 });

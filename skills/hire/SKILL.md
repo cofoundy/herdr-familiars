@@ -30,6 +30,22 @@ hire forget scout                                 # the conversation stays in Cl
 - A new folder shows Claude Code's "trust this folder?" question on the hire's first start: answer it in its tab.
 - Messages from another hire arrive signed with its name, so hires can hand work to each other:
   inside a hire, `hire tell <other> "…"` is all it takes.
+- `hire daemon on` runs the daemon as a user service (launchd, systemd --user, Task Scheduler) so alarms ring after a
+  restart without opening Claude Code; `hire daemon off` removes it; `hire daemon status [--json]` shows it and its heartbeat.
+- The daemon puts a hire that woke in a stray space back in its own and closes leftover cards; `hire repair --cards`
+  also reopens lost cards by hand. Config `"repair": false` (in `config.json` of the store) turns that off.
+
+## Sleeping on its own, and what a layer above can add
+
+Each key is read from the hire's record first, then from `~/.local/state/herdr-hires/config.json` (for all hires).
+
+- `idle_sleep` (minutes, off by default): an awake hire idle this long falls asleep by itself; `hire ls --json` shows
+  `sleepsAt`, and the countdown starts again when someone writes to it (its `turn` changes).
+- `before_sleep` (a command run with `sh -c`, with `HIRE_SESSION` and `HIRE_NAME_OF`): must exit 0 before a hire sleeps;
+  if not, it stays awake with the output in `lastError` and is asked again in 5 minutes.
+- A hire never sleeps while agents it started in its own terminal (`parent` in `hc ls`) are still working.
+- `card/<name>.txt` in the same folder: extra lines its card shows under "waiting for" (the first five, then "and N more").
+- `hire history <name> [--turns N] [--full] [--json]`: its last turns, read from its Claude Code transcript.
 - A hire whose turn ends with a question or a `Your turn: …` line shows in Herdr's «Needs you» and its tab starts with
   `❓ ` until you write to it; a message that can't reach a hire for 3 minutes notifies you (`hire attention` lists both).
   A hire stopped at Claude's usage-limit screen is resumed after the reset (it picks «Stop and wait», never credits).

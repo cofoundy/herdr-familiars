@@ -120,13 +120,18 @@ export default class HireCard extends View {
 
     const status = this.waking ? "Waking up…" : d.since ? `Asleep since ${d.since}` : "Asleep";
     const alarms = d.alarms ?? [];
+    const lines = d.lines ?? [];
     const info = v_flex().w(infoW).flex_none().gap(14)
       .child(v_flex().gap(8)
         .child(h_flex().gap(12).items_center()
           .child(div().text_size(26).font_semibold().child(d.name))
           .child(div().px(10).py(3).rounded(999).bg(color + "24").border(1).border_color(color + "55").text_size(12).text_color(t.foreground).child(status)))
         .when(Boolean(d.about), (el) => el.child(text(d.about, t.muted, 13.5))))
-      .when(Boolean(d.why), (el) => el.child(section("WAITING FOR", text(d.why, t.foreground, 13.5))))
+      .when(Boolean(d.why) || lines.length > 0, (el) => el.child(section("WAITING FOR", v_flex().gap(4)
+        .when(Boolean(d.why), (x) => x.child(text(d.why, t.foreground, 13.5)))
+        // lines a layer above leaves in card/<name>.txt (who it listens to, on which channel, what is pending)
+        .children(lines.map((l) => text(l, t.muted, 12.5)))
+        .when(d.moreLines > 0, (x) => x.child(text(`and ${d.moreLines} more`, t.dim, 12))))))
       .child(section("WAKES WHEN", v_flex().gap(6)
         .children(alarms.map((a) => chip("alarm", `${a.at}${a.text ? ` · ${a.text}` : ""}`, true)))
         .child(chip("mail", `Someone writes to it · hire tell ${d.name} "…"`, false))

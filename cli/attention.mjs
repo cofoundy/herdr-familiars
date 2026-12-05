@@ -14,6 +14,7 @@ import os from "node:os";
 import path from "node:path";
 import * as store from "./store.mjs";
 import * as H from "./herdr.mjs";
+import { notify as systemNotify } from "./service.mjs";
 
 // The mark: Herdr's «Needs you» is the `blocked` status a program reports with OSC 7501 (`hc --skill`). Claude Code
 // reports `blocked` only with a dialog open; a turn that ends in a question stays `done`. So the daemon writes its own
@@ -37,8 +38,7 @@ export function settings(c = store.config()) {
     attend: c.attend === "all" ? "all" : "hires",
     limitReply: typeof c.limit_reply === "string" && c.limit_reply.trim() ? c.limit_reply.trim() : "continue",
     machine: Array.isArray(c.machine_prefixes) ? c.machine_prefixes.map(String).filter(Boolean) : [],
-    notifyTitle: typeof c.notify_title === "string" && c.notify_title ? c.notify_title : "hire",
-    remindS: Number.isFinite(remind) && c.stuck_remind_min !== null && c.stuck_remind_min !== undefined ? remind * 60 : REMIND_S,
+        remindS: Number.isFinite(remind) && c.stuck_remind_min !== null && c.stuck_remind_min !== undefined ? remind * 60 : REMIND_S,
   };
 }
 
@@ -254,6 +254,8 @@ export function sessionOf(g, hire) {
 
 // ── talking to the terminal and to the person ──
 
+const notify = (sys, text) => systemNotify(sys, text); // service.mjs: the one system notification of the daemon
+
 const readScreen = (sys, t) => { const r = sys.exec("hc", ["read", t, "--lines", "0"], { timeout: 4000 }); return r.code === 0 ? r.stdout : null; };
 
 function ttyOf(sys, pid) {
@@ -295,25 +297,6 @@ export function yieldMark(sys, terminal) {
     sys.sleep(100);
   }
   return false;
-}
-
-/** A system notification: macOS Notification Center, notify-send on Linux, a toast on Windows. → true if shown. */
-export function notify(sys, text, title = settings().notifyTitle) {
-  const msg = String(text ?? "").replace(/\s+/g, " ").trim();
-  if (!msg) return false;
-  const platform = sys.platform ?? process.platform;
-  if (platform === "darwin") return sys.exec("osascript", ["-e", `display notification ${JSON.stringify(msg)} with title ${JSON.stringify(title)}`]).code === 0;
-  if (platform === "win32") {
-    const x = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/'/g, "''");
-    const ps = "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null; "
-      + "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null; "
-      + "$x = New-Object Windows.Data.Xml.Dom.XmlDocument; "
-      + `$x.LoadXml('<toast><visual><binding template="ToastGeneric"><text>${x(title)}</text><text>${x(msg)}</text></binding></visual></toast>'); `
-      + "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe')"
-      + ".Show([Windows.UI.Notifications.ToastNotification]::new($x))";
-    return sys.exec("powershell", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", Buffer.from(ps, "utf16le").toString("base64")], { timeout: 15000 }).code === 0;
-  }
-  return sys.exec("notify-send", [title, msg]).code === 0;
 }
 
 /** Every terminal's tab in the open window: terminal → {tab, name, focused}. */
@@ -444,7 +427,7 @@ function needsYou(sys, c, att, patch, cfg, t0, trOf, out) {
   const marked = markNeeds(sys, c.t, turn, c.g);
   const tabName = c.hire ? c.hire.name : baseName(c.tab?.name);
   if (c.tab?.tab) rename(sys, c.tab.tab, sign(tabName, short(turn, 40)));
-  if (!marked) notify(sys, `${MARK}${c.who} · ${short(turn, 120)}`, cfg.notifyTitle); // no tty: Herdr can't show it, the system does
+  if (!marked) notify(sys, `${MARK}${c.who} · ${short(turn, 120)}`); // no tty: Herdr can't show it, the system does
   att.needs[c.t] = { session: c.session, question: turn, seq: c.seq, at: new Date(t0).toISOString(), marked, tab: c.tab?.tab ?? null,
     tabName, ...(c.hire ? { name: c.hire.name } : {}) };
   if (c.hire) patch[c.hire.name] = { ...patch[c.hire.name], needsYou: turn };
@@ -475,7 +458,7 @@ function limits(sys, c, att, cfg, t0, screenOf, out) {
   rec.done = new Date(t0).toISOString();
   const [ok, what] = resumeLimit(sys, c.t, info, cfg.limitReply);
   out.push(`${c.who}: usage limit reset (${key}): ${what}`);
-  if (!ok) notify(sys, `⚠️ ${c.who} is still at its usage-limit screen after the reset: ${what}. Have a look.`, cfg.notifyTitle);
+  if (!ok) notify(sys, `⚠️ ${c.who} is still at its usage-limit screen after the reset: ${what}. Have a look.`);
 }
 
 /** «Stop and wait» (its number; if the digit only moved the cursor, Enter on THAT option), then the reply. Between
@@ -523,7 +506,7 @@ function stuck(sys, f, att, patch, cfg, t0, win, out) {
     if (quiet) s.marked = report(sys, f.terminal, "blocked", `${MARK}${what}: ${short(reason, 160)}`, g);
     const tab = live ? win[f.terminal]?.tab : null;
     if (tab) { rename(sys, tab, sign(f.name, `${n} not delivered`)); s.tab = tab; }
-    notify(sys, `${MARK}${f.name} · ${what}: ${reason}`, cfg.notifyTitle);
+    notify(sys, `${MARK}${f.name} · ${what}: ${reason}`);
     s.notified = new Date(t0).toISOString();
     out.push(`${f.name}: stuck, ${what} (${reason})${was ? " — reminded" : ""}`);
   }
