@@ -218,5 +218,6 @@ export function byFrom(list) {
 /** One listen as `hire ls --listens --json` gives it. */
 export function view(l, now = new Date(), me = host()) {
   return { id: l.id, hire: l.hire, host: l.host, here: l.host === me, from: l.from, why: l.why ?? null, until: l.until ?? null, hours: l.hours ?? null,
-    since: l.since, expired: Boolean(l.until && Date.parse(l.until) <= +now), open: l.hours ? !heldUntil(l, now) : true };
+    since: l.since, expired: Boolean(l.until && Date.parse(l.until) <= +now), open: l.hours ? !heldUntil(l, now) : true,
+    status: l.status ?? "open", ...(l.reason ? { reason: l.reason } : {}) };
 }

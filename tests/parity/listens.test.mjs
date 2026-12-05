@@ -110,6 +110,11 @@ test("every box in ls --listens (host, here), grouped by sender; two boxes' rows
   const g = JSON.parse(run("ls", "--listens", "--by-from", "--json").stdout).listens;
   assert.deepEqual(g.map((x) => [x.from, x.hires]), [["ana", ["seo@arch"]], ["carla", ["copilot@arch"]], ["dave", ["pm@mac"]]]);
   assert.match(run("ls", "--listens").stdout, /dave\s+→ pm/);
+  LS.drop("pm", { from: "dave" });
+  assert.equal(JSON.parse(run("ls", "--listens", "--json").stdout).listens.some((l) => l.from === "dave"), false);
+  const ended = JSON.parse(run("ls", "--listens", "--ended", "--json").stdout).listens;
+  assert.deepEqual(Object.fromEntries(ended.map((l) => [l.id, l.status])), { [ended.find((l) => l.from === "dave").id]: "dropped", larch1: "open", larch2: "open", [ended.find((l) => l.hire === "pm" && l.from === "ana").id]: "replaced" },
+    "--ended: what the layer needs to know a listen ended, not just that it isn't there");
   A.forget(h.sys, "pm");
 });
 
@@ -131,6 +136,22 @@ test("event goes to this box's listen (it wakes an asleep hire); another box's: 
   assert.equal(far.status, 4);
   assert.deepEqual(JSON.parse(far.stdout).elsewhere, [{ hire: "seo", host: "arch", id: "la" }]);
   assert.equal(run("event", "--from", "nadie", "--", "hola").status, 1);
+  A.forget(h.sys, "pm");
+});
+
+test("event from a layer: the text on stdin as is (it may start with a dash) and its --env go with the message", () => {
+  reset();
+  const h = herdrPlus();
+  A.create(h.sys, { name: "pm", dir: root });
+  putToSleep(A, store, h, "pm");
+  LS.listen("pm", { from: "wsp:51987" });
+  const r = spawnSync(process.execPath, [CLI, "event", "--from", "wsp:51987", "--id", "m-9", "--env", "COFOUNDY_DESPERTADA=1", "--json"],
+    { encoding: "utf8", env: process.env, input: "--no soy un flag\nsegunda línea" });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(JSON.parse(r.stdout).hire, "pm");
+  const [m] = store.waiting("pm");
+  assert.equal(m.text, "--no soy un flag\nsegunda línea");
+  assert.deepEqual(m.env, { COFOUNDY_DESPERTADA: "1" });
   A.forget(h.sys, "pm");
 });
 

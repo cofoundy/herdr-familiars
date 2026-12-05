@@ -64,16 +64,16 @@ export function tellQueued(name, text, { from, id, env, urgent, hold, after, lis
   return { id: m.id, queued: !m.delivered, ...(m.duplicate ? { duplicate: true } : {}), ...(m.delivered ? { delivered: m.delivered } : {}) };
 }
 
-/** `hire event --from WHO [--urgent] [--id] -- text`: a message from WHO goes to the hire of THIS box that listens
+/** `hire event --from WHO [--urgent] [--id] [--env K=V] [--hold-if-focused S] -- text` (or the text on stdin): a message from WHO goes to the hire of THIS box that listens
  * to it; out of that listen's hours it waits in the queue for the opening, unless urgent. → {from, hire, listen, id,
  * queued, after} | {from, listened: false, elsewhere: [{hire, host, id}]} (the layer relays it to that box). */
-export function event({ from, text, urgent = false, id, now = new Date() } = {}) {
+export function event({ from, text, urgent = false, id, env, hold, now = new Date() } = {}) {
   const sender = String(from ?? "").trim();
   if (!sender || !String(text ?? "").trim()) throw new Oops("hire event --from <who> [--urgent] [--id ID] -- <text…>");
   const { here, elsewhere } = LS.ownerOf(sender, now);
   if (!here) return { from: sender, listened: false, elsewhere };
   const after = LS.heldUntil(here, now, urgent);
-  const r = tellQueued(here.hire, text, { from: sender, id, urgent, after, listen: here.id });
+  const r = tellQueued(here.hire, text, { from: sender, id, urgent, after, listen: here.id, env, hold });
   return { from: sender, hire: here.hire, listen: here.id, ...r, after: after ?? null };
 }
 
