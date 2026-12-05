@@ -1,0 +1,102 @@
+// Getting waiting messages to a hire: deliver to a live one when it is idle (a busy one gets them when its turn ends),
+// wake a sleeping one, all of a burst in one go, at most one delivery per hire per pass. Ported from cofoundy-toolkit
+// sesiones.py (entregar, Herdr.puntero, the pending/burst/"on screen" part of `ciclo`: DEBOUNCE_S, VISTA_S).
+//   debounce  a sleeping hire waits this many seconds after the first message, so a burst is one wake (per hire
+//             `debounce`, else config `debounce_s`; 0 = wake at once, as before). An urgent message skips it.
+//   hold      `tell --hold-if-focused S`: if the hire's tab is on screen, the person may be answering already: first a
+//             notification, and the message is typed in S seconds later.
+import * as store from "./store.mjs";
+import * as R from "./rules.mjs";
+import * as H from "./herdr.mjs";
+import * as RD from "./ready.mjs";
+import * as AL from "./alarms.mjs";
+import { notify } from "./service.mjs";
+import * as attention from "./attention.mjs";
+import * as A from "./actions.mjs";
+import { Oops } from "./oops.mjs";
+
+export function debounceOf(f, cfg = store.config()) {
+  const v = Number(f.debounce ?? cfg.debounce_s ?? 0);
+  return Number.isFinite(v) && v > 0 ? v : 0;
+}
+
+/** What is typed into the hire. A plain hire gets the texts as they are (its layer wrote them); a hire gets letters
+ * signed with who sent them and, on a wake, why it slept and where it left off. */
+export function compose(f, msgs, { wake = false, now = new Date(), cfg = store.config() } = {}) {
+  const note = msgs.some((m) => m.kind === "alarm") ? AL.stillSet(f, { now, cfg, plain: f.plain }) : "";
+  if (f.plain) {
+    const parts = [];
+    if (wake && f.note) parts.push(R.oneLine(f.note, 1200));
+    for (const m of msgs) parts.push(`${R.oneLine(m.text)}${m.file ? ` (full text: ${m.file})` : ""}`);
+    if (note) parts.push(note);
+    return R.oneLine(parts.join("\n"), 4000);
+  }
+  const text = wake ? R.wakePrompt(f, msgs) : msgs.map(R.letter).join("\n");
+  return R.oneLine([text, note].filter(Boolean).join(" "), 4000);
+}
+
+/** Type the messages into the hire's terminal. → true if they arrived (then they move to sent/ with where they went) */
+export function deliverNow(sys, f, msgs, { wake = false, reported = true, turn = null, now = new Date() } = {}) {
+  const text = compose(f, msgs, { wake, now });
+  if (text) {
+    const screen = RD.readScreen(sys, f.terminal);
+    if (screen != null && RD.DIALOG.test(screen.slice(-3000))) { A.log(`${f.name}: a dialog is open, not typing over it`); return false; }
+    // `--if idle` when hc reports the status: a turn that started since we looked is never cut. A mute terminal has no
+    // status for hc to compare, so it goes without (its screen said ready a moment ago).
+    const r = sys.exec("hc", ["send", f.terminal, text, ...(reported ? ["--if", "idle"] : [])], { timeout: 90_000 });
+    if (r.code !== 0) { A.log(`${f.name}: hc send failed: ${(r.stderr || r.stdout || "").trim()}`); return false; }
+  }
+  store.done(msgs, { terminal: f.terminal, seq: turn });
+  A.log(`${f.name}: delivered ${msgs.length} message(s) to ${f.terminal}`);
+  return true;
+}
+
+/** Get the waiting messages to a hire now if it can take them: deliver, wake, or leave them for the next pass. */
+export function reachHire(sys, name, now = new Date()) {
+  const db = store.load();
+  const f = db.hires[name];
+  if (!f) throw new Oops(`hire: nobody is called "${name}"`);
+  const msgs = store.waiting(name);
+  if (!msgs.length) return { name, did: "nothing" };
+  if (f.state === "waking") {
+    // an opening wake owns the hire until its Claude is ready (the daemon's opening step delivers); a claim with no
+    // terminal yet that is older than WAKING_S crashed, and may be taken over
+    const stale = !f.opening && now - Date.parse(f.wakingSince ?? 0) >= A.WAKING_S * 1000;
+    if (!stale) return { name, did: "queued", state: "waking" };
+  }
+  const ls = H.hcLs(sys);
+  let st = f.terminal && ls ? R.terminalState(ls[f.terminal]) : "gone";
+  if (st === "blocked" && attention.yieldMark(sys, f.terminal)) st = "idle"; // only the "needs you" mark: it steps aside
+  let look = null;
+  if (f.terminal && ls && (st === "gone" || st === "shell" || st === "idle")) {
+    look = RD.liveState(sys, f.terminal, f.session); // hc's row can't tell a mute Claude from a shell, nor a fresh one
+    st = look.state === "starting" ? "working" : look.state;
+  }
+  if (f.state === "waking" || f.state === "asleep" || f.state === "stopped" || (ls && (st === "gone" || st === "shell"))) {
+    const first = Date.parse(msgs[0].at);
+    const wait = debounceOf(f);
+    if (wait && !msgs.some((m) => m.urgent) && now - first < wait * 1000) return { name, did: "queued", state: "debounce" };
+    if (!A.claimWake(name, now.getTime())) return { name, did: "queued", state: "waking" };
+    try {
+      return { name, did: "woke", terminal: A.wake(sys, name, { claimed: true }) };
+    } catch (e) {
+      if (e?.elsewhere) return { name, did: "queued", state: "elsewhere" };
+      throw e;
+    }
+  }
+  if (f.state === "falling") store.update((d) => { d.hires[name].state = "awake"; }); // a message cancels the nap
+  if (st !== "idle") return { name, did: "queued", state: st };
+  const held = msgs.filter((m) => Number(m.hold) > 0);
+  if (held.length) {
+    const noticed = held.filter((m) => m.noticedAt);
+    if (!noticed.length && f.tab && H.tabInFront(sys, f.tab)) {
+      notify(sys, `💬 ${f.name} · ${R.oneLine(held[0].text, 160)}`);
+      store.mark(held, { noticedAt: now.toISOString() });
+      A.log(`${f.name}: on screen, a notice first; delivered in ${Math.max(...held.map((m) => Number(m.hold)))} s`);
+      return { name, did: "queued", state: "held" };
+    }
+    if (noticed.some((m) => now - Date.parse(m.noticedAt) < Number(m.hold) * 1000)) return { name, did: "queued", state: "held" };
+  }
+  const ok = deliverNow(sys, f, msgs, { reported: look ? look.reported : true, turn: look?.turn ?? ls?.[f.terminal]?.turn ?? null, now });
+  return ok ? { name, did: "delivered", terminal: f.terminal } : { name, did: "queued", state: "retry" };
+}

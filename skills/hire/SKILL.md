@@ -30,3 +30,54 @@ hire forget scout                                 # the conversation stays in Cl
 - A new folder shows Claude Code's "trust this folder?" question on the hire's first start: answer it in its tab.
 - Messages from another hire arrive signed with its name, so hires can hand work to each other:
   inside a hire, `hire tell <other> "…"` is all it takes.
+- `hire daemon on` runs the daemon as a user service (launchd, systemd --user, Task Scheduler) so alarms ring after a
+  restart without opening Claude Code; `hire daemon off` removes it; `hire daemon status [--json]` shows it and its heartbeat.
+- The daemon puts a hire that woke in a stray space back in its own and closes leftover cards; `hire repair --cards`
+  also reopens lost cards by hand. Config `"repair": false` (in `config.json` of the store) turns that off.
+
+## Sleeping on its own, and what a layer above can add
+
+Each key is read from the hire's record first, then from `~/.local/state/herdr-hires/config.json` (for all hires).
+
+- `idle_sleep` (minutes, off by default): an awake hire idle this long falls asleep by itself; `hire ls --json` shows
+  `sleepsAt`, and the countdown starts again when someone writes to it (its `turn` changes).
+- `before_sleep` (a command run with `sh -c`, with `HIRE_SESSION` and `HIRE_NAME_OF`): must exit 0 before a hire sleeps;
+  if not, it stays awake with the output in `lastError` and is asked again in 5 minutes.
+- A hire never sleeps while agents it started in its own terminal (`parent` in `hc ls`) are still working.
+- `card/<name>.txt` in the same folder: extra lines its card shows under "waiting for" (the first five, then "and N more").
+- `hire history <name> [--turns N] [--full] [--json]`: its last turns, read from its Claude Code transcript.
+- A hire whose turn ends with a question or a `Your turn: …` line shows in Herdr's «Needs you» and its tab starts with
+  `❓ ` until you write to it; a message that can't reach a hire for 3 minutes notifies you (`hire attention` lists both).
+  A hire stopped at Claude's usage-limit screen is resumed after the reset (it picks «Stop and wait», never credits).
+- Config in `~/.local/state/herdr-hires/config.json`, one line each:
+  - `attend`: `"hires"` (default) or `"all"`: «Needs you» and the usage-limit resume also for every other Claude in Herdr (`hire attend all`).
+  - `limit_reply`: what is typed after a usage-limit reset (default `"continue"`).
+  - `machine_prefixes`: extra message prefixes that are not a person writing (so they don't clear «Needs you»).
+  - `notify_title`: the title of system notifications (default `"hire"`).
+  - `stuck_remind_min`: how often a stuck message notifies again, in minutes (default 120; 0 = once).
+
+## For a tool on top (a layer that runs its own Claude sessions)
+
+```bash
+hire adopt client-acme --session <id> --dir ~/work/acme --group clients --plain -- --model sonnet   # from outside the session
+hire tell client-acme --json --id <your-id> --from wsp --env K=V --urgent --hold-if-focused 120 "…"  # → {"id","queued"}
+hire adopt client-b --session <id> --dir D --plain --state asleep --space <sp> --tab <tb> --json   # one already asleep, no terminal: wakes in its own tab
+hire set client-acme idle_sleep=10 before_sleep="./closeout.sh"   # per-hire keys on its record (key= unsets); --json
+hire set --global place_cmd="./place.sh" sign.lang=es attend=all   # config keys (a dotted key sets inside an object); an unknown key exits 1
+hire untell client-acme <id>                  # take back one not delivered yet
+hire ls --json                                # the contract: state, session, terminal, space, tab, alarms, group, messages (delivered: {terminal, seq} or null)…
+hire release client-acme --json               # let go without touching its terminal; prints its queue, terminal and card (exit 3 while it wakes or falls asleep)
+```
+
+- `--plain`: resumed as itself (no identity prompt, no `HIRE_NAME`, no `--allowed-tools`), and messages typed in as they are.
+- `--json` tells are saved under the lock and delivered by the daemon; a repeated `--id` adds nothing. `--env` is set
+  only on the wake that message causes; `--hold-if-focused S`: with its tab on screen, a notification first and the
+  message S seconds later.
+- A wake opens `claude --resume` with no message in its argv; the messages go in once that Claude is ready, so a
+  `--resume` that dies loses nothing. If a terminal already runs the session, the message goes there, never a second one.
+
+Config (`~/.local/state/herdr-hires/config.json`), one key per line:
+- `place_cmd`: a command run with the hire's name; its output is the name of the space it wakes in (found, or made).
+- `sign`: the tab's sign while asleep, `{"lang": "en"|"es", "template": "💤 {name}{wakes}", "wakes": " · wakes {when}"}` ({tab} = the tab's own name).
+- `debounce_s`: seconds a sleeping hire waits after the first message so a burst is one wake (per hire: `debounce`, `adopt --debounce`); 0 = at once.
+- `alarm_note`: the line, with `{list}`, that tells a hire woken by an alarm which alarms are still set (a plain hire gets it only with this key).

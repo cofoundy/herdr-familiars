@@ -54,10 +54,20 @@ export function loginShell() {
   return process.env.SHELL || (os.platform() === "darwin" ? "/bin/zsh" : "/bin/bash");
 }
 
-/** The argv that starts (or resumes) a hire's Claude Code in its folder, and leaves a shell when it exits. */
-export function claudeArgv(f, { resume, prompt, system }) {
+export const ENV_KEY = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/** The argv that starts (or resumes) a hire's Claude Code in its folder, and leaves a shell when it exits.
+ * `env` is set for this start only (`hc run` doesn't pass the caller's environment, so it goes in the argv). A plain
+ * hire (adopt --plain) is resumed as itself: no identity prompt, no HIRE_NAME, no `--allowed-tools`, no `--name`. */
+export function claudeArgv(f, { resume, prompt, system, env = {} }) {
   const sh = loginShell();
-  const claude = [
+  const vars = Object.entries(env ?? {}).filter(([k]) => ENV_KEY.test(k)).map(([k, v]) => `${k}=${v}`);
+  const claude = f.plain ? [
+    "claude",
+    ...(resume ? ["--resume", f.session] : ["--session-id", f.session]),
+    ...(f.flags ?? []),
+    ...(prompt ? [prompt] : []),
+  ] : [
     "claude",
     "--allowed-tools", "Bash(hire *)", // a hire sleeps, sets alarms and writes to others without a permission prompt
     ...(resume ? ["--resume", f.session] : ["--session-id", f.session]),
@@ -66,13 +76,31 @@ export function claudeArgv(f, { resume, prompt, system }) {
     ...(f.flags ?? []),
     ...(prompt ? [prompt] : []),
   ];
-  return [sh, "-lic", 'cd -- "$1" 2>/dev/null; shift; "$@"; exec "$0" -li', sh, f.dir, "env", `HIRE_NAME=${f.name}`, ...claude];
+  return [sh, "-lic", 'cd -- "$1" 2>/dev/null; shift; "$@"; exec "$0" -li', sh, f.dir, "env", ...(f.plain ? [] : [`HIRE_NAME=${f.name}`]), ...vars, ...claude];
+}
+
+/** The name a tab shows now, or null. */
+export function tabName(sys, tab) {
+  for (const s of appLs(sys)?.spaces ?? []) for (const t of s.tabs ?? []) if (t.id === tab) return t.name ?? "";
+  return null;
+}
+
+/** The space of this machine with this name (case ignored), or null. */
+export function spaceNamed(sys, name) {
+  const want = String(name ?? "").trim().toLowerCase();
+  if (!want) return null;
+  return (appLs(sys)?.spaces ?? []).find((s) => !s.machine && String(s.name ?? "").trim().toLowerCase() === want) ?? null;
+}
+
+/** Is this tab the one on screen (its space and the tab both active)? */
+export function tabInFront(sys, tab) {
+  return (appLs(sys)?.spaces ?? []).some((s) => s.active && !s.machine && (s.tabs ?? []).some((t) => t.id === tab && t.active));
 }
 
 /** A new terminal for the hire in a space and tab (made if Herdr doesn't know them). → address or null */
 export function runInTab(sys, f, argv, { space, tab }) {
   const r = sys.exec("hc", ["run", "--bg", "--keep", "--no-parent", "--no-notify", "--json", "--cwd", f.dir,
-    "--label", `herdr.space=${space}`, "--label", `herdr.tab=${tab}`, "--label", `hire.name=${f.name}`, "--", ...argv]);
+    "--label", `herdr.space=${space}`, "--label", `herdr.tab=${tab}`, "--label", `hire.name=${f.name}`, "--label", `hire.session=${f.session}`, "--", ...argv]);
   return json(r)?.address ?? null;
 }
 
