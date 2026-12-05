@@ -10,7 +10,8 @@ import * as R from "./rules.mjs";
 import * as H from "./herdr.mjs";
 import * as RD from "./ready.mjs";
 import * as AL from "./alarms.mjs";
-import { notify } from "./notify.mjs";
+import { notify } from "./service.mjs";
+import * as attention from "./attention.mjs";
 import * as A from "./actions.mjs";
 import { Oops } from "./oops.mjs";
 
@@ -65,6 +66,7 @@ export function reachHire(sys, name, now = new Date()) {
   }
   const ls = H.hcLs(sys);
   let st = f.terminal && ls ? R.terminalState(ls[f.terminal]) : "gone";
+  if (st === "blocked" && attention.yieldMark(sys, f.terminal)) st = "idle"; // only the "needs you" mark: it steps aside
   let look = null;
   if (f.terminal && ls && (st === "gone" || st === "shell" || st === "idle")) {
     look = RD.liveState(sys, f.terminal, f.session); // hc's row can't tell a mute Claude from a shell, nor a fresh one
@@ -88,7 +90,7 @@ export function reachHire(sys, name, now = new Date()) {
   if (held.length) {
     const noticed = held.filter((m) => m.noticedAt);
     if (!noticed.length && f.tab && H.tabInFront(sys, f.tab)) {
-      notify(sys, `💬 ${f.name}`, R.oneLine(held[0].text, 160));
+      notify(sys, `💬 ${f.name} · ${R.oneLine(held[0].text, 160)}`);
       store.mark(held, { noticedAt: now.toISOString() });
       A.log(`${f.name}: on screen, a notice first; delivered in ${Math.max(...held.map((m) => Number(m.hold)))} s`);
       return { name, did: "queued", state: "held" };

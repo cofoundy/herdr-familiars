@@ -121,9 +121,17 @@ test("adopt --state asleep --space --tab: a session its old wakeup already close
   assert.equal(h.panes[Object.keys(h.panes).find((p) => h.panes[p].terminal === g.terminal)].tab, "tbC", "in its own tab");
   assert.equal(h.spaces.spC.tabs.tbC.name, "PM", "its tab keeps its name");
   A.forget(h.sys, "pm-cliente");
+  // the exact call of the toolkit's `sesiones.py migrar` (no terminal: it touches no Herdr)
+  const r = spawnSync(process.execPath, [CLI, "adopt", "pm-b", "--plain", "--session", SID(6), "--dir", root, "--json", "--group", "clientes",
+    "--about", "PM de B", "--state", "asleep", "--space", "spC", "--tab", "tbC"], { encoding: "utf8", env: process.env });
+  assert.equal(r.status, 0, r.stderr);
+  const j = JSON.parse(r.stdout);
+  assert.deepEqual([j.name, j.state, j.session, j.space, j.tab, j.terminal ?? null, j.group], ["pm-b", "asleep", SID(6), "spC", "tbC", null, "clientes"]);
+  assert.equal(get("pm-b").plain, true);
+  A.forget(h.sys, "pm-b");
 });
 
-test("hire set: per-hire keys on its record, --global on the config, key= unsets, the engine's own keys refused; --json", () => {
+test("hire set: per-hire keys on its record, --global on the config (dotted = nested), key= unsets, unknown key exit≠0; --json", () => {
   const h = herdrPlus();
   A.create(h.sys, { name: "setme", dir: root });
   const run = (...a) => spawnSync(process.execPath, [CLI, ...a], { encoding: "utf8", env: process.env });
@@ -134,9 +142,17 @@ test("hire set: per-hire keys on its record, --global on the config, key= unsets
   assert.equal(run("set", "setme", "idle_sleep=").status, 0);
   assert.equal("idle_sleep" in get("setme"), false);
   assert.equal(run("set", "setme", "state=asleep").status, 1, "the engine's own");
-  const g = JSON.parse(run("set", "--global", "attend=all", 'sign={"lang":"es"}', "place_cmd=sh place.sh", "--json").stdout);
-  assert.equal(g.global, true);
-  assert.deepEqual(store.config(), { attend: "all", sign: { lang: "es" }, place_cmd: "sh place.sh" });
+  const bad = run("set", "setme", "idle_slep=5");
+  assert.equal(bad.status, 1); assert.match(bad.stderr, /no per-hire key "idle_slep"/);
+  assert.equal(run("set", "--global", "sign.colour=red").status, 1, "unknown sub-key");
+  assert.equal(run("set", "--global", "sign=es").status, 1, "an object key takes an object or a dotted key");
+  assert.equal(get("setme").idle_slep, undefined, "nothing written");
+  const g = JSON.parse(run("set", "--global", "place_cmd=sh place.sh", "sign.lang=es", "attend=all", "--json").stdout);
+  assert.deepEqual(g, { name: null, global: true, set: { place_cmd: "sh place.sh", sign: { lang: "es" }, attend: "all" } });
+  run("set", "--global", "sign.template=💤 {tab}");
+  assert.deepEqual(store.config(), { place_cmd: "sh place.sh", sign: { lang: "es", template: "💤 {tab}" }, attend: "all" });
+  run("set", "--global", "sign.lang=", "sign.template=");
+  assert.equal("sign" in store.config(), false, "an emptied object goes away");
   store.saveConfig({});
   A.forget(h.sys, "setme");
 });

@@ -258,12 +258,29 @@ export function idleExit({ empty, server, service }) {
   return !service && !server && empty > IDLE_TICKS;
 }
 
-/** A system notification: macOS osascript, Linux notify-send. → true if shown */
-export function notify(sys, text, platform = process.platform) {
+/** A system notification: macOS osascript, Linux notify-send, a toast on Windows. → true if shown. The one the daemon
+ * uses for a full disk, a stuck message or a usage limit that won't resume, and `hire notify`. `opts`: a platform name,
+ * or {platform, title}; the title defaults to config `notify_title`, else "hire". */
+export function notify(sys, text, opts = {}) {
+  const o = typeof opts === "string" ? { platform: opts } : opts ?? {};
+  const platform = o.platform ?? sys.platform ?? process.platform;
+  const cfgTitle = store.config().notify_title;
+  const title = String(o.title || (typeof cfgTitle === "string" && cfgTitle) || "hire");
+  const msg = String(text ?? "").replace(/\s+/g, " ").trim();
+  if (!msg) return false;
   if (platform === "darwin") {
     const q = (s) => `"${String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"')}"`;
-    return ok(sys.exec("osascript", ["-e", `display notification ${q(text)} with title "hire"`], { timeout: 10_000 }));
+    return ok(sys.exec("osascript", ["-e", `display notification ${q(msg)} with title ${q(title)}`], { timeout: 10_000 }));
   }
-  if (platform === "win32") return false;
-  return ok(sys.exec("notify-send", ["hire", text], { timeout: 10_000 }));
+  if (platform === "win32") { // PowerShell's own AppUserModelID shows a toast without registering an app
+    const x = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/'/g, "''");
+    const ps = "[Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null; "
+      + "[Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null; "
+      + "$x = New-Object Windows.Data.Xml.Dom.XmlDocument; "
+      + `$x.LoadXml('<toast><visual><binding template="ToastGeneric"><text>${x(title)}</text><text>${x(msg)}</text></binding></visual></toast>'); `
+      + "[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe')"
+      + ".Show([Windows.UI.Notifications.ToastNotification]::new($x))";
+    return ok(sys.exec("powershell", ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", Buffer.from(ps, "utf16le").toString("base64")], { timeout: 15_000 }));
+  }
+  return ok(sys.exec("notify-send", [title, msg], { timeout: 10_000 }));
 }

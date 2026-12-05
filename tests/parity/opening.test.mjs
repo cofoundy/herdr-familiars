@@ -2,7 +2,7 @@
 // delivered (and only then marked delivered) once the woken Claude is ready, mute terminals included; a terminal with
 // no status and no signals is not idle; a `--resume` that dies loses nothing and is reopened without a twin; stuck
 // after 180 s. Reproduces cofoundy-toolkit sesiones.py `ciclo` (the `abriendo` block), es_mudo, estado_mudo,
-// sesion_de_pid.
+// sesion_de_pid. The person hears about it from attention's stuck pass (it reads opening.problem).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { freshHome, herdrPlus, putToSleep, PROMPT_SCREEN } from "./herdr-plus.mjs";
@@ -93,26 +93,26 @@ test("the resume dies before it is ready: the message stays and it opens again, 
   A.forget(h.sys, "dies");
 });
 
-test("not ready in 180 s: stuck with its reason and one notification; a live Claude is never reopened", () => {
+test("not ready in 180 s: its reason on opening.problem, which attention's stuck notice tells; a live Claude is never reopened", async () => {
+  const AT = await import("../../cli/attention.mjs");
   const h = herdrPlus();
   A.create(h.sys, { name: "slow", dir: root });
   putToSleep(A, store, h, "slow");
   A.tell(h.sys, "slow", "hi", { from: "x" });
   const t = get("slow").terminal;
   A.tick(h.sys, new Date(Date.now() + 60e3));
-  assert.equal(get("slow").stuck, undefined);
+  assert.equal(get("slow").opening.problem, undefined);
   A.tick(h.sys, new Date(Date.now() + (W.ABRIR_S + 1) * 1000));
   const f = get("slow");
-  assert.match(f.stuck.why, /not ready after 180 s/);
-  assert.equal(h.notes.length, 1);
-  A.tick(h.sys, new Date(Date.now() + (W.ABRIR_S + 30) * 1000));
-  assert.equal(h.notes.length, 1, "told once");
+  assert.match(f.opening.problem, /not ready after 180 s/);
+  assert.equal(AT.stuckReason(h.sys, f), f.opening.problem, "attention tells the person this reason");
+  assert.equal(h.notes.length, 0, "wake itself notifies nobody: one owner for that notice");
   assert.equal(get("slow").terminal, t, "its Claude still runs: not reopened");
   assert.equal(h.resumes(f.session).length, 1);
   h.idle(t);
   A.tick(h.sys, new Date(Date.now() + (W.ABRIR_S + 40) * 1000));
   assert.equal(get("slow").state, "awake");
-  assert.equal(get("slow").stuck, null, "ready later: delivered and no longer stuck");
+  assert.equal(get("slow").opening ?? null, null, "ready later: delivered, the opening and its problem gone");
   A.forget(h.sys, "slow");
 });
 

@@ -46,6 +46,15 @@ Each key is read from the hire's record first, then from `~/.local/state/herdr-h
 - A hire never sleeps while agents it started in its own terminal (`parent` in `hc ls`) are still working.
 - `card/<name>.txt` in the same folder: extra lines its card shows under "waiting for" (the first five, then "and N more").
 - `hire history <name> [--turns N] [--full] [--json]`: its last turns, read from its Claude Code transcript.
+- A hire whose turn ends with a question or a `Your turn: …` line shows in Herdr's «Needs you» and its tab starts with
+  `❓ ` until you write to it; a message that can't reach a hire for 3 minutes notifies you (`hire attention` lists both).
+  A hire stopped at Claude's usage-limit screen is resumed after the reset (it picks «Stop and wait», never credits).
+- Config in `~/.local/state/herdr-hires/config.json`, one line each:
+  - `attend`: `"hires"` (default) or `"all"`: «Needs you» and the usage-limit resume also for every other Claude in Herdr (`hire attend all`).
+  - `limit_reply`: what is typed after a usage-limit reset (default `"continue"`).
+  - `machine_prefixes`: extra message prefixes that are not a person writing (so they don't clear «Needs you»).
+  - `notify_title`: the title of system notifications (default `"hire"`).
+  - `stuck_remind_min`: how often a stuck message notifies again, in minutes (default 120; 0 = once).
 
 ## For a tool on top (a layer that runs its own Claude sessions)
 
@@ -54,7 +63,7 @@ hire adopt client-acme --session <id> --dir ~/work/acme --group clients --plain 
 hire tell client-acme --json --id <your-id> --from wsp --env K=V --urgent --hold-if-focused 120 "…"  # → {"id","queued"}
 hire adopt client-b --session <id> --dir D --plain --state asleep --space <sp> --tab <tb> --json   # one already asleep, no terminal: wakes in its own tab
 hire set client-acme idle_sleep=10 before_sleep="./closeout.sh"   # per-hire keys on its record (key= unsets); --json
-hire set --global place_cmd="./place.sh" attend=all             # config keys
+hire set --global place_cmd="./place.sh" sign.lang=es attend=all   # config keys (a dotted key sets inside an object); an unknown key exits 1
 hire untell client-acme <id>                  # take back one not delivered yet
 hire ls --json                                # the contract: state, session, terminal, space, tab, alarms, group, messages (delivered: {terminal, seq} or null)…
 hire release client-acme --json               # let go without touching its terminal; prints its queue, terminal and card (exit 3 while it wakes or falls asleep)

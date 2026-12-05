@@ -14,11 +14,11 @@ import * as RD from "./ready.mjs";
 import * as TW from "./twin.mjs";
 import * as SG from "./sign.mjs";
 import * as DL from "./deliver.mjs";
-import { notify } from "./notify.mjs";
 import * as A from "./actions.mjs";
 import { Oops } from "./oops.mjs";
 
-export const ABRIR_S = 180; // a woken Claude not ready after this long: stuck, and the person is told once
+export const ABRIR_S = 180; // a woken Claude not ready after this long: its reason goes on `opening.problem` (the
+// message waiting that long is attention's "stuck", which tells the person: one owner for that notice)
 export const REOPEN_MAX = 3; // its Claude ended this many times while opening: no more reopening by itself
 
 export class Elsewhere extends Oops {
@@ -133,7 +133,7 @@ export function openingStep(sys, name, now = new Date()) {
       return stuckIf(sys, f, now, "its Claude is ready but the message didn't go in");
     }
     store.update((d) => Object.assign(d.hires[name], {
-      state: "awake", opening: null, wokeAt: now.toISOString(), why: "", lastNote: f.note || f.lastNote || "", note: "", stuck: null, lastError: null,
+      state: "awake", opening: null, wokeAt: now.toISOString(), why: "", lastNote: f.note || f.lastNote || "", note: "", lastError: null,
     }));
     A.paintLive();
     return [`${name}: awake in ${op.terminal}, ${msgs.length} message(s) delivered`];
@@ -158,12 +158,12 @@ export function openingStep(sys, name, now = new Date()) {
   return stuckIf(sys, f, now, `not ready after ${ABRIR_S} s (${look.state})`);
 }
 
-/** Past ABRIR_S (or at once with `now_`), the hire is stuck: the reason in `hire ls`, and one notification. */
+/** Past ABRIR_S (or at once with `now_`), why it isn't ready goes on `opening.problem` for `hire ls`; attention's
+ * stuck pass notifies the person about the message that hasn't arrived. */
 function stuckIf(sys, f, now, why, now_ = false) {
   const since = Date.parse(f.opening?.at ?? now);
   if (!now_ && now - since < ABRIR_S * 1000) return [];
-  if (f.stuck?.why === why) return [];
-  store.update((d) => { if (d.hires[f.name]) d.hires[f.name].stuck = { since: now.toISOString(), why }; });
-  if (!f.stuck) notify(sys, `⚠️ ${f.name} didn't wake`, why);
-  return [`${f.name}: stuck: ${why}`];
+  if (f.opening?.problem === why) return [];
+  store.update((d) => { const x = d.hires[f.name]; if (x?.opening) x.opening = { ...x.opening, problem: why, problemAt: now.toISOString() }; });
+  return [`${f.name}: not awake yet: ${why}`];
 }

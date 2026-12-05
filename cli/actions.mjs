@@ -9,6 +9,7 @@ import * as store from "./store.mjs";
 import * as R from "./rules.mjs";
 import { scene } from "./scene.mjs";
 import * as H from "./herdr.mjs";
+import * as attention from "./attention.mjs";
 import * as S from "./sleep.mjs";
 import * as W from "./wake.mjs";
 import * as D from "./deliver.mjs";

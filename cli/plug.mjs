@@ -76,9 +76,13 @@ export function release(sys, name) {
   return out;
 }
 
-// Keys `hire set` may not touch: what the engine itself keeps about a hire.
-const OWN = new Set(["name", "session", "state", "terminal", "space", "tab", "card", "opening", "alarms", "created", "wokeAt", "sleptAt",
-  "wakingSince", "prevState", "sleepTurn", "idleSeen", "sleepAsked", "sign", "stuck", "lastError", "why", "note", "lastNote"]);
+// The keys `hire set` knows. Per hire (on its record; the daemon reads the record first, then config.json) and global
+// (config.json). A dotted key sets inside an object (`sign.lang=es`); only the listed sub-keys exist.
+export const HIRE_KEYS = { idle_sleep: null, before_sleep: null, debounce: null, group: null, plain: null, about: null, dir: null };
+export const GLOBAL_KEYS = {
+  place_cmd: null, sign: ["lang", "template", "wakes"], debounce_s: null, alarm_note: null, idle_sleep: null, before_sleep: null,
+  attend: null, limit_reply: null, machine_prefixes: null, notify_title: null, stuck_remind_min: null, repair: null,
+};
 
 /** "3" → 3, "true" → true, '{"lang":"es"}' → object, "" → delete, anything else → the string. */
 export function parseValue(v) {
@@ -86,18 +90,31 @@ export function parseValue(v) {
   try { return JSON.parse(v); } catch { return v; }
 }
 
-/** `hire set <name> k=v…` (on the hire's record: per-hire keys like idle_sleep, before_sleep, debounce, group, plain)
- * or `hire set --global k=v…` (config.json: place_cmd, attend, sign, debounce_s…). `k=` removes the key. */
+/** `hire set <name> k=v…` or `hire set --global k=v…`. `k=` removes the key. An unknown key changes nothing. */
 export function setKeys(name, pairs) {
+  const known = name == null ? GLOBAL_KEYS : HIRE_KEYS;
   const kv = pairs.map((p) => {
-    const m = String(p).match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s);
+    const m = String(p).match(/^([A-Za-z_][A-Za-z0-9_]*)(?:\.([A-Za-z_][A-Za-z0-9_]*))?=(.*)$/s);
     if (!m) throw new Oops(`hire set: ${p}: write key=value`);
-    return [m[1], parseValue(m[2])];
+    const [, k, sub, v] = m;
+    if (!(k in known) || (sub && !known[k]?.includes(sub)) || (!sub && Array.isArray(known[k]) && !/^\s*[{]/.test(v) && v !== "")) {
+      const list = Object.entries(known).map(([x, s]) => (s ? s.map((y) => `${x}.${y}`).join(", ") : x)).join(", ");
+      throw new Oops(`hire set: no ${name == null ? "config" : "per-hire"} key "${sub ? `${k}.${sub}` : k}" (known: ${list})`);
+    }
+    return [k, sub, parseValue(v)];
   });
   if (!kv.length) throw new Oops("hire set <name>|--global key=value…");
-  const apply = (o) => { for (const [k, v] of kv) { if (v === undefined) delete o[k]; else o[k] = v; } return Object.fromEntries(kv.map(([k]) => [k, o[k] ?? null])); };
+  const apply = (o) => {
+    for (const [k, sub, v] of kv) {
+      if (sub) {
+        const obj = o[k] && typeof o[k] === "object" ? { ...o[k] } : {};
+        if (v === undefined) delete obj[sub]; else obj[sub] = v;
+        if (Object.keys(obj).length) o[k] = obj; else delete o[k];
+      } else if (v === undefined) delete o[k]; else o[k] = v;
+    }
+    return Object.fromEntries(kv.map(([k]) => [k, o[k] ?? null]));
+  };
   if (name == null) return store.withLock(() => { const c = store.config(); const out = apply(c); store.saveConfig(c); return out; });
-  for (const [k] of kv) if (OWN.has(k)) throw new Oops(`hire set: ${k} is the engine's own (use adopt, sleep, alarm or wake)`);
   return store.update((db) => {
     const f = db.hires[name];
     if (!f) throw new Oops(`hire: nobody is called "${name}"`);

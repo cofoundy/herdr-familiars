@@ -6,6 +6,7 @@ import crypto from "node:crypto";
 import * as store from "./store.mjs";
 import * as R from "./rules.mjs";
 import * as A from "./actions.mjs";
+import * as attention from "./attention.mjs";
 import * as Sleep from "./sleep.mjs";
 import { realSys } from "./herdr.mjs";
 import * as S from "./service.mjs";
@@ -37,6 +38,9 @@ const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asl
   hire screen <name>                    its last screen before it fell asleep
   hire history <name> [--turns N] [--full] [--json]
                                         its last turns, read from its Claude Code conversation
+  hire attend [hires|all]               who gets "needs you" and the usage-limit resume: hires, or every Claude
+  hire attention [--json]               who needs you, what is stuck, which usage limits wait for their reset
+  hire notify <text…>                   a system notification (what the daemon uses for stuck messages)
   hire webhook on [--port N] [--host H] | off   let anything POST /tell/<name>
   hire setup                            install the card into Herdr and the hire command
   hire daemon status|stop [--json]      the small process that rings alarms and puts hires to sleep
@@ -124,9 +128,9 @@ async function daemonRun({ service = false } = {}) {
     } catch (e) { if (!S.noSpace(e)) break; }
     const db = store.load();
     const n = Object.keys(db.hires).length;
-    empty = n ? 0 : empty + 1;
+    empty = n || attention.wanted() ? 0 : empty + 1;
     if (S.idleExit({ empty, server, service })) break; // nobody to look after for 5 minutes
-    for (const l of S.pass({ tick: () => (n ? A.tick(sys) : []), repair: () => (n ? repair(sys) : []), guard, service, state })) A.log(l);
+    for (const l of S.pass({ tick: () => [...(n ? A.tick(sys) : []), ...attention.tick(sys)], repair: () => (n ? repair(sys) : []), guard, service, state })) A.log(l);
     // the service runs the CLI from where it is installed: a new version on disk means leave and be started again
     if (service && Date.now() - (state.versionAt ?? started) > 60_000 && (state.versionAt = Date.now()) && A.version() !== version) { A.log(`daemon ${process.pid}: version ${A.version()} on disk, restarting`); bye(75); }
     const busy = Object.values(db.hires).some((f) => f.state === "falling") || Object.keys(db.hires).some((k) => store.waiting(k).length);
@@ -314,13 +318,37 @@ async function main(argv) {
       console.log(`webhook on: POST ${webhookUrl()}/tell/<name>\n\n  curl -X POST ${webhookUrl()}/tell/<name> -H "Authorization: Bearer ${c.webhook.token}" -d "the build is green"\n\nThe token is in ${store.paths().config}.`);
       return 0;
     }
+    case "attend": {
+      const c = store.config();
+      if (pos[0] === "all" || pos[0] === "hires") { c.attend = pos[0]; store.saveConfig(c); if (pos[0] === "all") A.ensureDaemon(); }
+      else if (pos[0]) throw new A.Oops("hire attend [hires|all]");
+      console.log(`attend → ${attention.settings().attend === "all" ? "every Claude in Herdr" : "hires only"}`);
+      return 0;
+    }
+    case "attention": {
+      const db = store.load(), att = db.attention ?? { needs: {}, limits: {} };
+      const stuck = Object.values(db.hires).filter((f) => f.stuck).map((f) => ({ name: f.name, ...f.stuck }));
+      const view = { attend: attention.settings().attend, needsYou: Object.entries(att.needs ?? {}).map(([terminal, x]) => ({ terminal, ...x })),
+        stuck, limits: Object.entries(att.limits ?? {}).map(([terminal, x]) => ({ terminal, ...x })) };
+      if (opt.json) { console.log(JSON.stringify(view, null, 2)); return 0; }
+      for (const x of view.needsYou) console.log(`❓ ${(x.name || x.tabName || x.terminal).padEnd(14)} ${x.question}`);
+      for (const x of view.stuck) console.log(`⚠️  ${x.name.padEnd(14)} ${x.n} message(s) not delivered: ${x.reason}`);
+      for (const x of view.limits) console.log(`⏳ ${x.terminal.padEnd(14)} usage limit, resets ${x.when}${x.done ? " (resumed)" : ""}`);
+      if (!view.needsYou.length && !view.stuck.length && !view.limits.length) console.log("Nobody is waiting on you.");
+      return 0;
+    }
+    case "notify": {
+      const text = pos.join(" ");
+      if (!text.trim()) throw new A.Oops("hire notify <text…>");
+      return S.notify(sys, text, { title: typeof opt.title === "string" ? opt.title : undefined }) ? 0 : 1;
+    }
     case "setup":
       return A.setup(sys) ? 0 : 1;
     case "hook": { // Claude Code SessionStart: keep the card current and the daemon alive; never fails, prints nothing
       try {
         const inst = A.installedVersion();
         if (!inst || inst.version !== A.version() || inst.cli !== A.CLI) { A.setup(sys, { quiet: true }); A.paintLive(); } // a new version may draw new faces
-        if (Object.keys(store.load().hires).length) A.ensureDaemon();
+        if (Object.keys(store.load().hires).length || attention.wanted()) A.ensureDaemon();
       } catch (e) { A.log(`hook: ${e.message}`); }
       return 0;
     }
@@ -332,7 +360,7 @@ async function main(argv) {
         if (p && S.installed()) console.log("(the service starts it again: hire daemon off stops it for good)");
         return 0;
       }
-      if (pos[0] === "tick") { for (const l of [...A.tick(sys), ...repair(sys)]) console.log(l); return 0; }
+      if (pos[0] === "tick") { for (const l of [...A.tick(sys), ...repair(sys), ...attention.tick(sys, new Date(), { force: true })]) console.log(l); return 0; }
       if (pos[0] === "on") {
         const ref = { node: A.nodePath(), cli: A.CLI };
         if (opt["dry-run"] || opt.dry) { const r = S.on(sys, { ...ref, dry: true }); console.log(`${r.kind} → ${r.file}\n\n${r.text}`); return 0; }
