@@ -96,3 +96,25 @@ hire adopt pm --session <id> --dir D --relevo --why "moved to the new box"   # m
   Every bind, move and refusal goes to `identity.jsonl` in the store.
 - A hire whose tab is gone wakes in its own space; with the app not answering, still in its own (never a new one); if
   its space is gone, in one with its name.
+
+- `listens_file` (default `listens.jsonl` in the store), `after_write` (run with `sh -c` after each write, e.g. a sync), `machine` (this box's name in it; default the hostname), `listen_days` (default 21), `wait_note` (`{for} {how}{why}.{last}`).
+
+## Listens, hours, meetings and waiting on another tab
+
+```bash
+hire listen pm --from "wsp:51987…" --why "the quote" --until +7d --hours "L-V 09:00-20:00 America/Lima" --json
+hire event --from "wsp:51987…" --id <msg-id> --json -- "the client's text"   # → this box's listening hire; exit 4 = another box's, 1 = nobody
+hire event --from "wsp:51987…" --urgent -- "…"   # out of hours too (and what was held goes with it)
+hire drop pm --from "wsp:51987…"                 # or --id <listen id>
+hire ls --listens [--by-from] --json            # every box's, from the shared file
+hire hold pm --until 17:30 --then "The meeting ended: write the summary"   # no sleep before 17:30; prep/join = hire alarm
+hire wait pm --for t1g5 --why "André approves the deploy there"            # or --for <hire>; --off takes it back
+```
+
+- One hire per sender: another one gets exit 3 unless `--take`. The same hire again renews it (new reason, end, hours).
+- Out of a listen's hours an event waits in the queue for the opening: no wake, not stuck, shown in `hire ls --json`.
+- Listens live in one append-only file (`listens_file`) a sync can merge line by line (`merge=union`); the rest of the
+  store stays on each box, and a box only delivers its own listens. Past `until` the daemon ends them (an awake hire
+  keeps them until it sleeps).
+- While a hire waits on another tab it doesn't put «needs you» up; it is told when that one ends its turn (with its
+  last words, as data), closes, or falls asleep. A wait ends after 7 days.

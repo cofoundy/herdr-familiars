@@ -4,6 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import * as store from "./store.mjs";
+import * as LS from "./listens.mjs";
 import * as R from "./rules.mjs";
 import * as H from "./herdr.mjs";
 import * as RD from "./ready.mjs";
@@ -49,7 +50,7 @@ export function adoptSession(sys, { name, session, dir, terminal, group, about, 
 }
 
 /** Queue a message and return: the daemon delivers it. A repeated id adds nothing. → {id, queued, duplicate?, delivered?} */
-export function tellQueued(name, text, { from, id, env, urgent, hold } = {}) {
+export function tellQueued(name, text, { from, id, env, urgent, hold, after, listen } = {}) {
   if (!String(text ?? "").trim()) throw new Oops("hire: nothing to say");
   const db = store.load();
   if (!db.hires[name]) throw new Oops(`hire: nobody is called "${name}"`);
@@ -57,9 +58,23 @@ export function tellQueued(name, text, { from, id, env, urgent, hold } = {}) {
   const m = store.post(name, {
     from: from || A.me(db)?.name || process.env.USER || "someone", text, id,
     env: env && Object.keys(env).length ? env : undefined, urgent: urgent || undefined, hold: Number(hold) > 0 ? Number(hold) : undefined,
+    after: after || undefined, listen: listen || undefined,
   });
   A.ensureDaemon();
   return { id: m.id, queued: !m.delivered, ...(m.duplicate ? { duplicate: true } : {}), ...(m.delivered ? { delivered: m.delivered } : {}) };
+}
+
+/** `hire event --from WHO [--urgent] [--id] -- text`: a message from WHO goes to the hire of THIS box that listens
+ * to it; out of that listen's hours it waits in the queue for the opening, unless urgent. → {from, hire, listen, id,
+ * queued, after} | {from, listened: false, elsewhere: [{hire, host, id}]} (the layer relays it to that box). */
+export function event({ from, text, urgent = false, id, now = new Date() } = {}) {
+  const sender = String(from ?? "").trim();
+  if (!sender || !String(text ?? "").trim()) throw new Oops("hire event --from <who> [--urgent] [--id ID] -- <text…>");
+  const { here, elsewhere } = LS.ownerOf(sender, now);
+  if (!here) return { from: sender, listened: false, elsewhere };
+  const after = LS.heldUntil(here, now, urgent);
+  const r = tellQueued(here.hire, text, { from: sender, id, urgent, after, listen: here.id });
+  return { from: sender, hire: here.hire, listen: here.id, ...r, after: after ?? null };
 }
 
 /** Let go of a hire without touching its terminal, and hand back what it had not received yet. */
@@ -82,6 +97,7 @@ export const HIRE_KEYS = { idle_sleep: null, before_sleep: null, debounce: null,
 export const GLOBAL_KEYS = {
   place_cmd: null, sign: ["lang", "template", "wakes"], debounce_s: null, alarm_note: null, idle_sleep: null, before_sleep: null,
   attend: null, limit_reply: null, machine_prefixes: null, notify_title: null, stuck_remind_min: null, repair: null, face_cmd: null,
+  listens_file: null, after_write: null, machine: null, listen_days: null, wait_note: null,
 };
 
 /** "3" → 3, "true" → true, '{"lang":"es"}' → object, "" → delete, anything else → the string. */
@@ -126,7 +142,7 @@ const brief = ({ _file, text, env, ...m }) => ({ ...m, text: R.oneLine(text, 300
 
 /** One hire as `hire ls --json` gives it: the contract a layer reads. */
 export function lsView(f) {
-  const waiting = store.waiting(f.name);
+  const waiting = store.waiting(f.name, { all: true });
   const sent = store.sent(f.name).slice(-10);
   return {
     ...f,
@@ -134,6 +150,8 @@ export function lsView(f) {
     terminal: f.terminal ?? null, space: f.space ?? null, tab: f.tab ?? null, card: f.card ?? null,
     alarms: R.alarmsOf(f), why: f.why || "", note: f.note || "", sleptAt: f.sleptAt ?? null, wokeAt: f.wokeAt ?? null,
     lastError: f.lastError ?? null, stuck: f.stuck ?? null, opening: f.opening ?? null, flags: f.flags ?? [],
+    hold: f.hold ?? null, waits: (f.waits ?? []).map((w) => ({ for: w.for, kind: w.kind, terminal: w.terminal, why: w.why, since: w.since, until: w.until })),
+    listens: LS.open({ here: true }).filter((l) => l.hire === f.name).map((l) => LS.view(l)),
     waiting: waiting.length,
     messages: [...sent.map((m) => ({ ...brief(m), delivered: m.delivered })), ...waiting.map((m) => ({ ...brief(m), delivered: null }))],
   };

@@ -136,3 +136,53 @@ test("hc send fails: not delivered, the message stays queued and goes on the nex
   assert.match(h.sent.at(-1)[1], /must not be lost/);
   A.forget(h.sys, "d7");
 });
+
+test("the engine types as itself: hc send goes without the caller's HC_TERMINAL_ID (no <hc from=…> around a layer's words)", () => {
+  const h = herdrPlus();
+  const f = A.create(h.sys, { name: "d8", dir: root });
+  h.idle(f.terminal);
+  const inner = h.sys.exec;
+  let env = null;
+  h.sys.exec = (cmd, args, o) => { if (cmd === "hc" && args[0] === "send") env = o?.env; return inner(cmd, args, o); };
+  process.env.HC_TERMINAL_ID = "t1md";
+  try { A.tell(h.sys, "d8", "texto del cliente", { from: "wsp" }); } finally { delete process.env.HC_TERMINAL_ID; h.sys.exec = inner; }
+  assert.ok(env, "an explicit environment");
+  assert.equal("HC_TERMINAL_ID" in env, false);
+  assert.equal(env.PATH, process.env.PATH, "the rest of it stays");
+  A.forget(h.sys, "d8");
+});
+
+test("a turn that ended unseen (hc status done) is typed into without --if, which hc's --if can't express; idle keeps the guard", () => {
+  const h = herdrPlus();
+  const f = A.create(h.sys, { name: "d9", dir: root });
+  Object.assign(h.terminals[f.terminal], { status: "done", turn: 4 });
+  A.tell(h.sys, "d9", "after a done turn", { from: "x" });
+  const send = h.calls.filter((c) => c[0] === "hc" && c[1] === "send").at(-1);
+  assert.ok(!send.includes("--if"), "done: no --if (hc would refuse it every pass)");
+  assert.equal(store.waiting("d9").length, 0, "delivered");
+  h.terminals[f.terminal].status = "idle";
+  A.tell(h.sys, "d9", "on an idle one", { from: "x" });
+  assert.deepEqual(h.calls.filter((c) => c[0] === "hc" && c[1] === "send").at(-1).slice(-2), ["--if", "idle"]);
+  A.forget(h.sys, "d9");
+});
+
+test("a burst longer than one delivery is never cut: the first ones go now, the rest in the next one", () => {
+  const h = herdrPlus();
+  const f = A.create(h.sys, { name: "d10", dir: root });
+  h.terminals[f.terminal].status = "working";
+  const big = (c) => c.repeat(1400);
+  for (const c of ["a", "b", "c", "d"]) P.tellQueued("d10", big(c), { from: "x" });
+  h.idle(f.terminal);
+  A.tick(h.sys);
+  const first = h.sent.at(-1)[1];
+  assert.ok(first.length <= 4000 && !first.endsWith("…"), "nothing cut");
+  assert.ok(first.includes(big("a")) && first.includes(big("b")) && !first.includes(big("d")));
+  assert.equal(store.waiting("d10").length, 2, "what didn't fit is still waiting");
+  h.idle(f.terminal);
+  A.tick(h.sys);
+  h.idle(f.terminal);
+  A.tick(h.sys);
+  assert.equal(store.waiting("d10").length, 0);
+  assert.ok(h.sent.some(([, t]) => t.includes(big("d"))));
+  A.forget(h.sys, "d10");
+});

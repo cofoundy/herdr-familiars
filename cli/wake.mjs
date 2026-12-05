@@ -130,7 +130,7 @@ export function openingStep(sys, name, now = new Date()) {
   if (!op) return [];
   const look = RD.liveState(sys, op.terminal, f.session);
   if (look.state === "idle") {
-    const msgs = store.waiting(name);
+    const msgs = store.waiting(name, { now });
     if (!DL.deliverNow(sys, { ...f, terminal: op.terminal }, msgs, { wake: true, reported: look.reported, turn: look.turn, now })) {
       return stuckIf(sys, f, now, "its Claude is ready but the message didn't go in");
     }

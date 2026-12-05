@@ -22,28 +22,41 @@ export function debounceOf(f, cfg = store.config()) {
 
 /** What is typed into the hire. A plain hire gets the texts as they are (its layer wrote them); a hire gets letters
  * signed with who sent them and, on a wake, why it slept and where it left off. */
-export function compose(f, msgs, { wake = false, now = new Date(), cfg = store.config() } = {}) {
+export const MAX_TYPED = 4000; // one delivery types this much at most; what doesn't fit goes in the next one
+
+export function compose(f, msgs, { wake = false, now = new Date(), cfg = store.config(), max = MAX_TYPED } = {}) {
   const note = msgs.some((m) => m.kind === "alarm") ? AL.stillSet(f, { now, cfg, plain: f.plain }) : "";
   if (f.plain) {
     const parts = [];
     if (wake && f.note) parts.push(R.oneLine(f.note, 1200));
     for (const m of msgs) parts.push(`${R.oneLine(m.text)}${m.file ? ` (full text: ${m.file})` : ""}`);
     if (note) parts.push(note);
-    return R.oneLine(parts.join("\n"), 4000);
+    return R.oneLine(parts.join("\n"), max);
   }
   const text = wake ? R.wakePrompt(f, msgs) : msgs.map(R.letter).join("\n");
-  return R.oneLine([text, note].filter(Boolean).join(" "), 4000);
+  return R.oneLine([text, note].filter(Boolean).join(" "), max);
 }
 
 /** Type the messages into the hire's terminal. → true if they arrived (then they move to sent/ with where they went) */
-export function deliverNow(sys, f, msgs, { wake = false, reported = true, turn = null, now = new Date() } = {}) {
+export function deliverNow(sys, f, all, { wake = false, reported = true, turn = null, now = new Date() } = {}) {
+  // a burst longer than one delivery is never cut and marked delivered: the first ones go now, the rest stay waiting
+  let msgs = all;
+  while (msgs.length > 1 && compose(f, msgs, { wake, now, max: Infinity }).length > MAX_TYPED) msgs = msgs.slice(0, -1);
   const text = compose(f, msgs, { wake, now });
   if (text) {
     const screen = RD.readScreen(sys, f.terminal);
     if (screen != null && RD.DIALOG.test(screen.slice(-3000))) { A.log(`${f.name}: a dialog is open, not typing over it`); return false; }
-    // `--if idle` when hc reports the status: a turn that started since we looked is never cut. A mute terminal has no
-    // status for hc to compare, so it goes without (its screen said ready a moment ago).
-    const r = sys.exec("hc", ["send", f.terminal, text, ...(reported ? ["--if", "idle"] : [])], { timeout: 90_000 });
+    // `--if idle` when hc reports the status: a turn that started since we looked is never cut. hc's `--if` knows only
+    // idle and working, so a turn that ended unseen ("done", just as quiet) goes without: with `--if idle` hc refused it
+    // on every pass (measured 2026-12-04, t1qd). A mute terminal has no status to compare: its screen said ready.
+    let guard = [];
+    if (reported) {
+      const g = H.hcGet(sys, f.terminal);
+      const st = typeof g?.status === "string" ? g.status : g?.status?.state;
+      if (st === "working" || st === "blocked") { A.log(`${f.name}: it started a turn (${st}); next pass`); return false; }
+      if (st !== "done") guard = ["--if", "idle"];
+    }
+    const r = sys.exec("hc", ["send", f.terminal, text, ...guard], { timeout: 90_000, env: H.asEngine() });
     if (r.code !== 0) { A.log(`${f.name}: hc send failed: ${(r.stderr || r.stdout || "").trim()}`); return false; }
   }
   store.done(msgs, { terminal: f.terminal, seq: turn });
@@ -56,7 +69,7 @@ export function reachHire(sys, name, now = new Date()) {
   const db = store.load();
   const f = db.hires[name];
   if (!f) throw new Oops(`hire: nobody is called "${name}"`);
-  const msgs = store.waiting(name);
+  const msgs = store.waiting(name, { now });
   if (!msgs.length) return { name, did: "nothing" };
   if (f.state === "waking") {
     // an opening wake owns the hire until its Claude is ready (the daemon's opening step delivers); a claim with no
