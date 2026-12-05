@@ -159,3 +159,53 @@ test("its own space: also with the app not answering it is never a new one; a re
   assert.equal(ID.homeSpace(h.sys, get("seo"), "spGone"), null);
   assert.equal(typeof W.wakeHire, "function");
 });
+
+// ── before it sleeps, its terminal must still be its session (critic round 5) ──
+/** A hire idle past idle_sleep whose terminal now runs `session` (its session file says so). */
+function idleWith(h, name, session) {
+  const f = A.create(h.sys, { name, dir: root });
+  store.update((d) => { d.hires[name].idle_sleep = 1; });
+  h.idle(f.terminal, 1);
+  if (session) h.sessionFile(f.terminal, session);
+  return f;
+}
+const passes = (h, t0 = new Date()) => { A.tick(h.sys, t0); A.tick(h.sys, new Date(t0.getTime() + 2 * 60e3)); };
+
+test("a /clear in its tab: the idle countdown never sleeps (kills) the new session; the name follows it", () => {
+  const h = herdrPlus();
+  const NEW = "77777777-aaaa-4aaa-8aaa-000000000007";
+  const f = idleWith(h, "clr", NEW);
+  passes(h);
+  const x = get("clr");
+  assert.equal(h.terminals[f.terminal].state, "live", "its terminal (the new session) was not killed");
+  assert.equal(x.state, "awake");
+  assert.equal(x.terminal, f.terminal);
+  assert.equal(x.session, NEW);
+  assert.equal(x.prevSession, f.session);
+  assert.equal(h.labels[f.terminal]["hire.session"], NEW);
+  const ev = ID.events("clr").at(-1);
+  assert.deepEqual([ev.op, ev.reason, ev.from, ev.session], ["move", "clear", f.session, NEW]);
+});
+
+test("another session in its tab (a relevo by the layer): it lets the terminal go, never kills it, and sleeps with no terminal", () => {
+  const h = herdrPlus();
+  const OTHER = "88888888-bbbb-4bbb-8bbb-000000000008";
+  const f = idleWith(h, "rlv", OTHER);
+  h.labels[f.terminal]["hire.name"] = "the-layers-name"; // the layer moved its identity to that tab
+  passes(h);
+  const x = get("rlv");
+  assert.equal(h.terminals[f.terminal].state, "live", "the other session keeps running");
+  assert.deepEqual([x.state, x.terminal, x.session], ["asleep", null, f.session]);
+  assert.equal(h.labels[f.terminal]["hire.name"], "the-layers-name", "not our label: left as it is");
+  assert.equal(ID.events("rlv").at(-1).op, "release");
+  assert.equal(A.doSleep(h.sys, "rlv"), null, "asleep with no terminal: nothing to kill");
+});
+
+test("its own session in its tab: it still falls asleep as before", () => {
+  const h = herdrPlus();
+  const f = idleWith(h, "own", null);
+  h.sessionFile(f.terminal, get("own").session);
+  passes(h);
+  assert.equal(get("own").state, "asleep");
+  assert.notEqual(h.terminals[f.terminal]?.state, "live", "its own terminal goes, as before");
+});

@@ -407,7 +407,7 @@ function needsYou(sys, c, att, patch, cfg, t0, trOf, out) {
   if (rec) {
     let why = null;
     if (!quiet || String(rec.seq) !== c.seq) why = "its person wrote";
-    else if (!trOf().turn) why = "its last message no longer asks anything";
+    else if (!rec.from && !trOf().turn) why = "its last message no longer asks anything"; // a gate's ask isn't in the transcript
     if (why) {
       unmark(sys, c.t);
       if (rec.tab) rename(sys, rec.tab, rec.tabName);
@@ -439,6 +439,28 @@ function needsYou(sys, c, att, patch, cfg, t0, trOf, out) {
 }
 
 const markNeeds = (sys, t, question, g) => report(sys, t, "blocked", MARK + short(question, 200), g);
+
+/** Needs you set from outside its transcript — before_sleep's «te_toca: <what>»: the same mark as a turn that asks
+ * (❓ in «Needs you», the tab's sign, needsYou on the hire), kept until its person writes to it. */
+export function markFromGate(sys, f, question, now = new Date()) {
+  const t = f.terminal;
+  const g = t ? H.hcGet(sys, t) : null;
+  if (!g) { store.update((d) => { if (d.hires[f.name]) d.hires[f.name].needsYou = question; }); return false; }
+  const rec0 = store.load().attention?.needs?.[t];
+  if (rec0?.question === question) return rec0.marked; // already marked with this ask
+  const tab = tabs(sys)[t];
+  const marked = markNeeds(sys, t, question, g);
+  if (tab?.tab) rename(sys, tab.tab, sign(f.name, short(question, 40)));
+  if (!marked) notify(sys, `${MARK}${f.name} · ${short(question, 120)}`);
+  store.update((d) => {
+    d.attention ??= { needs: {}, limits: {} };
+    d.attention.needs ??= {};
+    d.attention.needs[t] = { session: f.session, question, seq: isMute(g) ? `m${transcript(f.session, settings()).mtime}` : String(g.turn ?? ""), at: now.toISOString(), marked, tab: tab?.tab ?? null,
+      tabName: rec0?.tabName ?? f.name, name: f.name, from: "before_sleep" };
+    if (d.hires[f.name]) d.hires[f.name].needsYou = question;
+  });
+  return marked;
+}
 
 /** Usage limit: once a minute, the screen of each Claude that isn't working; past the reset, «Stop and wait» and the
  * reply. (toolkit `reanudar_limites`) */
