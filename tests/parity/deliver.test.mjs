@@ -136,3 +136,32 @@ test("hc send fails: not delivered, the message stays queued and goes on the nex
   assert.match(h.sent.at(-1)[1], /must not be lost/);
   A.forget(h.sys, "d7");
 });
+
+test("the engine types as itself: hc send goes without the caller's HC_TERMINAL_ID (no <hc from=…> around a layer's words)", () => {
+  const h = herdrPlus();
+  const f = A.create(h.sys, { name: "d8", dir: root });
+  h.idle(f.terminal);
+  const inner = h.sys.exec;
+  let env = null;
+  h.sys.exec = (cmd, args, o) => { if (cmd === "hc" && args[0] === "send") env = o?.env; return inner(cmd, args, o); };
+  process.env.HC_TERMINAL_ID = "t1md";
+  try { A.tell(h.sys, "d8", "texto del cliente", { from: "wsp" }); } finally { delete process.env.HC_TERMINAL_ID; h.sys.exec = inner; }
+  assert.ok(env, "an explicit environment");
+  assert.equal("HC_TERMINAL_ID" in env, false);
+  assert.equal(env.PATH, process.env.PATH, "the rest of it stays");
+  A.forget(h.sys, "d8");
+});
+
+test("a turn that ended unseen (hc status done) is typed into without --if, which hc's --if can't express; idle keeps the guard", () => {
+  const h = herdrPlus();
+  const f = A.create(h.sys, { name: "d9", dir: root });
+  Object.assign(h.terminals[f.terminal], { status: "done", turn: 4 });
+  A.tell(h.sys, "d9", "after a done turn", { from: "x" });
+  const send = h.calls.filter((c) => c[0] === "hc" && c[1] === "send").at(-1);
+  assert.ok(!send.includes("--if"), "done: no --if (hc would refuse it every pass)");
+  assert.equal(store.waiting("d9").length, 0, "delivered");
+  h.terminals[f.terminal].status = "idle";
+  A.tell(h.sys, "d9", "on an idle one", { from: "x" });
+  assert.deepEqual(h.calls.filter((c) => c[0] === "hc" && c[1] === "send").at(-1).slice(-2), ["--if", "idle"]);
+  A.forget(h.sys, "d9");
+});

@@ -422,6 +422,7 @@ function needsYou(sys, c, att, patch, cfg, t0, trOf, out) {
   }
   if (!quiet || !c.session) return;
   if (c.hire && (c.hire.state !== "awake" || store.waiting(c.hire.name).length)) return; // messages on the way: they go first
+  if (c.hire?.waits?.length) return; // it waits on another tab (hire wait): that tab's ask is the one (toolkit `atada`)
   if (c.tab?.focused) return; // the person has it in front: answering it right there
   const turn = trOf().turn;
   if (!turn) return;
@@ -472,14 +473,14 @@ export function resumeLimit(sys, t, info, reply = "continue") {
   if (screen == null) return [false, "couldn't read its screen after choosing; typed nothing"];
   if (still) return [false, "the limit screen is still open after choosing «Stop and wait»"];
   if (DIALOG.test(screen.slice(-3000))) return [false, "another dialog is open: typed nothing"];
-  const r = sys.exec("hc", ["send", "--force", t, reply], { timeout: 75_000 });
+  const r = sys.exec("hc", ["send", "--force", t, reply], { timeout: 75_000, env: H.asEngine() });
   if (r.code !== 0) return [false, `chose «Stop and wait» but typing «${reply}» failed`];
   return [true, `chose «Stop and wait» and typed «${reply}»`];
 }
 
 /** Stuck: a message older than STUCK_S that hasn't reached its hire. (toolkit `avisar_atasco`, `recordar_atascos`) */
 function stuck(sys, f, att, patch, cfg, t0, win, out) {
-  const msgs = store.waiting(f.name);
+  const msgs = store.waiting(f.name, { now: new Date(t0) }); // one held for its listen's opening is not stuck
   const was = f.stuck;
   if (!msgs.length) {
     if (was) {

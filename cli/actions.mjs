@@ -15,6 +15,11 @@ import * as W from "./wake.mjs";
 import * as D from "./deliver.mjs";
 import * as AL from "./alarms.mjs";
 import * as SG from "./sign.mjs";
+import * as LS from "./listens.mjs";
+import * as WT from "./waits.mjs";
+import * as P from "./plug.mjs";
+
+const HELD = "held awake until its hold ends (hire hold); it sleeps then";
 
 export const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "hire.mjs");
 export const CARD_MOD = "hire-card";
@@ -357,6 +362,12 @@ export function tick(sys, now = new Date()) {
   const ls = H.hcLs(sys);
   if (!ls) return ["hc didn't answer"];
   const out = [];
+  try { out.push(...LS.prune(now)); } catch (e) { out.push(`listens: ${e.message}`); } // this box's, past their end
+  for (const { name, then } of WT.endHolds(now)) { // a meeting's hold ended: sleep comes back; its `then`, once
+    out.push(`${name}: its hold ended`);
+    if (then) try { P.tellQueued(name, then, { from: "hold" }); } catch (e) { out.push(`${name}: ${e.message}`); }
+  }
+  try { out.push(...WT.waitStep(sys, ls, (name, text, from) => P.tellQueued(name, text, { from }), now)); } catch (e) { out.push(`waits: ${e.message}`); }
   const db = store.load();
   for (const f0 of Object.values(db.hires)) {
     const name = f0.name;
@@ -377,7 +388,8 @@ export function tick(sys, now = new Date()) {
           const seen = (f.idleSeen ?? 0) + 1;
           const need = f.sleepNow ? 1 : 2; // sleep --now: at the first idle
           const kids = seen >= need ? S.holdForKids(name, f, ls) : null; // its own agents still working: not yet
-          if (kids !== null) { if (kids) out.push(kids); }
+          if (seen >= need && WT.held(f, now)) { if (f.lastError !== HELD) { store.update((d) => { d.hires[name].lastError = HELD; }); out.push(`${name}: ${HELD}`); } }
+          else if (kids !== null) { if (kids) out.push(kids); }
           else if (seen >= need) { doSleep(sys, name); out.push(`${name}: asleep`); }
           else store.update((d) => { d.hires[name].idleSeen = seen; });
         } else if (st === "gone" || st === "shell") {
@@ -389,7 +401,7 @@ export function tick(sys, now = new Date()) {
       }
       const z = S.idleStep(sys, name, { entry, ls, now, doSleep });
       if (z) out.push(z);
-      if (store.waiting(name).length) {
+      if (store.waiting(name, { now }).length) {
         const r = reach(sys, name, now);
         if (r.did !== "queued" && r.did !== "nothing") out.push(`${name}: ${r.did}`);
       }
