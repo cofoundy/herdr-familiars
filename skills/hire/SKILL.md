@@ -81,3 +81,18 @@ Config (`~/.local/state/herdr-hires/config.json`), one key per line:
 - `sign`: the tab's sign while asleep, `{"lang": "en"|"es", "template": "💤 {name}{wakes}", "wakes": " · wakes {when}"}` ({tab} = the tab's own name).
 - `debounce_s`: seconds a sleeping hire waits after the first message so a burst is one wake (per hire: `debounce`, `adopt --debounce`); 0 = at once.
 - `alarm_note`: the line, with `{list}`, that tells a hire woken by an alarm which alarms are still set (a plain hire gets it only with this key).
+- `face_cmd`: draws each hire's face in spacebar's sidebar; run with `sh -c`, with `HIRE_NAME_OF` and `HIRE_STATE` (needs_you, blocked, working, waking, awake, falling, asleep, stopped); it prints a path or an svg. Without it, the engine's cubes. The labels follow `sign.lang`.
+
+## One name, one session
+
+```bash
+hire who pm --json                 # who a name (or a session id, whole or 8+ chars) is, if it runs and where; unknown: exit 2
+hire wake pm --focus               # wake it where it lives and bring it to the front
+hire adopt pm --session <id> --dir D --relevo --why "moved to the new box"   # move the name to another session on purpose
+```
+
+- `adopt` refuses (exit 3) a name another session already embodies and a session that already is another name. The
+  name moves by itself only after a `/clear` in its own terminal or when its old session never had a conversation.
+  Every bind, move and refusal goes to `identity.jsonl` in the store.
+- A hire whose tab is gone wakes in its own space; with the app not answering, still in its own (never a new one); if
+  its space is gone, in one with its name.

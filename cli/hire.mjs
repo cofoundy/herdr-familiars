@@ -11,6 +11,7 @@ import * as Sleep from "./sleep.mjs";
 import { realSys } from "./herdr.mjs";
 import * as S from "./service.mjs";
 import { repair } from "./repair.mjs";
+import * as ID from "./identity.mjs";
 import * as P from "./plug.mjs";
 
 const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asleep until there's work
@@ -24,15 +25,17 @@ const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asl
   hire alarm <name> --at <when> [msg]   wake it at a time (+30m, +2h, +1d, 09:30, ISO)
   hire sleep [--why W] [--note N] [--until <when>] [--now]
                                         (inside a hire) fall asleep when this turn ends
-  hire wake <name>                      wake it now, by hand
+  hire wake <name> [--focus]            wake it now, by hand (--focus: where it lives, in front)
+  hire who <name|session> [--json]      who a name or a session is, and where it lives
   hire ls [--json]                      who exists, awake or asleep, and what wakes them
   hire adopt <name> [--about A] [--group G] [--plain]
                                         this Claude Code session becomes a hire
   hire adopt <name> --session ID --dir D [--terminal T | --state asleep --space SP --tab TB]
              [--group G] [--plain] [--json] [-- <claude flags>]
                                         a session becomes a hire, from outside it
+                                        (a name lives in one session: --relevo --why W moves it on purpose)
   hire set <name> key=value…            a per-hire key (idle_sleep, before_sleep, debounce, group…); key= unsets
-  hire set --global key=value…          a config key (place_cmd, attend, sign, debounce_s…)
+  hire set --global key=value…          a config key (place_cmd, face_cmd, attend, sign, debounce_s…)
   hire release <name> [--json]          let it go without touching its terminal; prints what it had queued
   hire forget <name>                    remove it (its conversation stays in Claude Code)
   hire screen <name>                    its last screen before it fell asleep
@@ -222,7 +225,8 @@ async function main(argv) {
       if (!pos[0]) throw new A.Oops("hire wake <name>");
       const t = A.wake(sys, pos[0]);
       const st = store.load().hires[pos[0]]?.state;
-      console.log(st === "waking" ? `${pos[0]} is waking up in ${t}` : `${pos[0]} is awake (${t})`);
+      const front = opt.focus ? ID.focus(sys, pos[0]) : false; // `go NAME`: where it lives, in front
+      console.log((st === "waking" ? `${pos[0]} is waking up in ${t}` : `${pos[0]} is awake (${t})`) + (opt.focus ? (front ? ", in front" : " (Herdr didn't bring it to the front)") : ""));
       return 0;
     }
     case "ls": {
@@ -258,16 +262,17 @@ async function main(argv) {
       return 0;
     }
     case "history": return Sleep.historyCmd(pos, opt);
+    case "who": return ID.whoCmd(sys, pos[0], { json: Boolean(opt.json) });
     case "adopt": {
       if (!pos[0]) throw new A.Oops("hire adopt <name> [--about \"...\"]   (from outside: --session ID --dir D)");
       if (opt.session !== undefined) {
         if (typeof opt.session !== "string") throw new A.Oops("hire adopt <name> --session <id> --dir <folder>");
-        const f = P.adoptSession(sys, { name: pos[0], session: opt.session, dir: str(opt.dir), terminal: str(opt.terminal), group: str(opt.group), about: str(opt.about) ?? "", plain: Boolean(opt.plain), flags: rest, debounce: str(opt.debounce), state: str(opt.state), space: str(opt.space), tab: str(opt.tab) });
+        const f = P.adoptSession(sys, { name: pos[0], session: opt.session, dir: str(opt.dir), terminal: str(opt.terminal), group: str(opt.group), about: str(opt.about) ?? "", plain: Boolean(opt.plain), flags: rest, debounce: str(opt.debounce), state: str(opt.state), space: str(opt.space), tab: str(opt.tab), relevo: Boolean(opt.relevo), why: str(opt.why) });
         if (opt.json) console.log(JSON.stringify(P.lsView(f)));
         else console.log(`${f.name} is a hire now (${f.state}${f.terminal ? ` in ${f.terminal}` : ""}). Reach it with: hire tell ${f.name} "…"`);
         return 0;
       }
-      const f = A.adopt(sys, { name: pos[0], about: str(opt.about) ?? "" });
+      const f = A.adopt(sys, { name: pos[0], about: str(opt.about) ?? "", relevo: Boolean(opt.relevo), why: str(opt.why) });
       const extra = { ...(opt.plain ? { plain: true } : {}), ...(str(opt.group) ? { group: opt.group } : {}), ...(rest.length ? { flags: rest } : {}) };
       if (Object.keys(extra).length) store.update((d) => Object.assign(d.hires[f.name], extra));
       console.log(`This session is now ${f.name}. Others reach it with: hire tell ${f.name} "…". Put it to sleep with: hire sleep --why "…"`);
@@ -398,6 +403,6 @@ async function main(argv) {
 }
 
 main(process.argv.slice(2)).then((code) => { process.exitCode = code; }, (e) => {
-  if (e instanceof A.Oops || e instanceof S.Failed) { console.error(e.message); process.exitCode = 1; }
+  if (e instanceof A.Oops || e instanceof S.Failed) { console.error(e.message); process.exitCode = e.exitCode ?? 1; } // a taken name or session: 3
   else { console.error(e?.stack ?? e); process.exitCode = 1; }
 });
