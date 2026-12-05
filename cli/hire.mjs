@@ -27,8 +27,11 @@ const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asl
   hire ls [--json]                      who exists, awake or asleep, and what wakes them
   hire adopt <name> [--about A] [--group G] [--plain]
                                         this Claude Code session becomes a hire
-  hire adopt <name> --session ID --dir D [--terminal T] [--group G] [--plain] [-- <claude flags>]
+  hire adopt <name> --session ID --dir D [--terminal T | --state asleep --space SP --tab TB]
+             [--group G] [--plain] [--json] [-- <claude flags>]
                                         a session becomes a hire, from outside it
+  hire set <name> key=value…            a per-hire key (idle_sleep, before_sleep, debounce, group…); key= unsets
+  hire set --global key=value…          a config key (place_cmd, attend, sign, debounce_s…)
   hire release <name> [--json]          let it go without touching its terminal; prints what it had queued
   hire forget <name>                    remove it (its conversation stays in Claude Code)
   hire screen <name>                    its last screen before it fell asleep
@@ -43,7 +46,7 @@ const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asl
   (hire new <name> … works too)
 `;
 
-const FLAGS = new Set(["json", "plain", "urgent", "now"]); // take no value
+const FLAGS = new Set(["json", "plain", "urgent", "now", "global"]); // take no value
 const MANY = new Set(["env"]); // may repeat
 
 function parse(argv) {
@@ -255,7 +258,7 @@ async function main(argv) {
       if (!pos[0]) throw new A.Oops("hire adopt <name> [--about \"...\"]   (from outside: --session ID --dir D)");
       if (opt.session !== undefined) {
         if (typeof opt.session !== "string") throw new A.Oops("hire adopt <name> --session <id> --dir <folder>");
-        const f = P.adoptSession(sys, { name: pos[0], session: opt.session, dir: str(opt.dir), terminal: str(opt.terminal), group: str(opt.group), about: str(opt.about) ?? "", plain: Boolean(opt.plain), flags: rest, debounce: str(opt.debounce) });
+        const f = P.adoptSession(sys, { name: pos[0], session: opt.session, dir: str(opt.dir), terminal: str(opt.terminal), group: str(opt.group), about: str(opt.about) ?? "", plain: Boolean(opt.plain), flags: rest, debounce: str(opt.debounce), state: str(opt.state), space: str(opt.space), tab: str(opt.tab) });
         if (opt.json) console.log(JSON.stringify(P.lsView(f)));
         else console.log(`${f.name} is a hire now (${f.state}${f.terminal ? ` in ${f.terminal}` : ""}). Reach it with: hire tell ${f.name} "…"`);
         return 0;
@@ -264,6 +267,13 @@ async function main(argv) {
       const extra = { ...(opt.plain ? { plain: true } : {}), ...(str(opt.group) ? { group: opt.group } : {}), ...(rest.length ? { flags: rest } : {}) };
       if (Object.keys(extra).length) store.update((d) => Object.assign(d.hires[f.name], extra));
       console.log(`This session is now ${f.name}. Others reach it with: hire tell ${f.name} "…". Put it to sleep with: hire sleep --why "…"`);
+      return 0;
+    }
+    case "set": {
+      const name = opt.global ? null : pos[0];
+      if (!opt.global && !name) throw new A.Oops("hire set <name> key=value…   (or: hire set --global key=value…)");
+      const r = P.setKeys(name, opt.global ? pos : pos.slice(1));
+      console.log(opt.json ? JSON.stringify({ name, ...(name ? {} : { global: true }), set: r }) : Object.entries(r).map(([k, v]) => `${name ?? "config"} · ${k} = ${v === null ? "(unset)" : JSON.stringify(v)}`).join("\n"));
       return 0;
     }
     case "untell": {

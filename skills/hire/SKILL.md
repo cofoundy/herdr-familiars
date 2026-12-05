@@ -52,6 +52,9 @@ Each key is read from the hire's record first, then from `~/.local/state/herdr-h
 ```bash
 hire adopt client-acme --session <id> --dir ~/work/acme --group clients --plain -- --model sonnet   # from outside the session
 hire tell client-acme --json --id <your-id> --from wsp --env K=V --urgent --hold-if-focused 120 "…"  # → {"id","queued"}
+hire adopt client-b --session <id> --dir D --plain --state asleep --space <sp> --tab <tb> --json   # one already asleep, no terminal: wakes in its own tab
+hire set client-acme idle_sleep=10 before_sleep="./closeout.sh"   # per-hire keys on its record (key= unsets); --json
+hire set --global place_cmd="./place.sh" attend=all             # config keys
 hire untell client-acme <id>                  # take back one not delivered yet
 hire ls --json                                # the contract: state, session, terminal, space, tab, alarms, group, messages (delivered: {terminal, seq} or null)…
 hire release client-acme --json               # let go without touching its terminal; prints its queue, terminal and card (exit 3 while it wakes or falls asleep)

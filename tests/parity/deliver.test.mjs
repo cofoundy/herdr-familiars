@@ -119,3 +119,20 @@ test("ls --json says of each message if it was delivered, where and with which s
   assert.equal(out.waiting, 1);
   A.forget(h.sys, "d6");
 });
+
+test("hc send fails: not delivered, the message stays queued and goes on the next pass (accepted = the engine's)", () => {
+  const h = herdrPlus();
+  const f = A.create(h.sys, { name: "d7", dir: root });
+  h.idle(f.terminal);
+  const inner = h.sys.exec;
+  h.sys.exec = (cmd, args, o) => (cmd === "hc" && args[0] === "send" ? { code: 1, stdout: "", stderr: "paste failed" } : inner(cmd, args, o));
+  const r = A.tell(h.sys, "d7", "must not be lost", { from: "x" });
+  assert.notEqual(r.did, "delivered");
+  assert.equal(store.waiting("d7").length, 1);
+  assert.equal(store.sent("d7").length, 0, "never marked delivered");
+  h.sys.exec = inner;
+  A.tick(h.sys);
+  assert.equal(store.waiting("d7").length, 0);
+  assert.match(h.sent.at(-1)[1], /must not be lost/);
+  A.forget(h.sys, "d7");
+});

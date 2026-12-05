@@ -7,6 +7,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { freshHome, herdrPlus, putToSleep } from "./herdr-plus.mjs";
 
 const root = freshHome();
@@ -14,6 +16,7 @@ const A = await import("../../cli/actions.mjs");
 const store = await import("../../cli/store.mjs");
 const P = await import("../../cli/plug.mjs");
 const get = (n) => store.load().hires[n];
+const CLI = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "cli", "hire.mjs");
 const SID = (n) => `0000000${n}-aaaa-bbbb-cccc-000000000000`;
 
 test("tell --env: set on the wake that message causes, in the argv; never on a live one", () => {
@@ -103,4 +106,37 @@ test("release: refused while it wakes (exit 3 in the CLI), else hands back its q
   assert.deepEqual(r.card, f.card);
   assert.equal(get("rel"), undefined);
   assert.ok(h.panes[f.card.pane], "its card stays: the layer takes it from here");
+});
+
+test("adopt --state asleep --space --tab: a session its old wakeup already closed; it wakes in its own tab, no card", () => {
+  const h = herdrPlus();
+  h.spaces.spC = { id: "spC", name: "Cliente", tabs: { tbC: { id: "tbC", name: "PM" } } };
+  assert.throws(() => P.adoptSession(h.sys, { name: "x1", session: SID(5), dir: root, state: "asleep", terminal: "t1" }), /drop --terminal/);
+  assert.throws(() => P.adoptSession(h.sys, { name: "x1", session: SID(5), dir: root, space: "spC" }), /go with --state asleep/);
+  const f = P.adoptSession(h.sys, { name: "pm-cliente", session: SID(5), dir: root, plain: true, state: "asleep", space: "spC", tab: "tbC", group: "clientes" });
+  assert.deepEqual([f.state, f.space, f.tab, f.card ?? null, f.terminal], ["asleep", "spC", "tbC", null, null]);
+  P.tellQueued("pm-cliente", "hola", { from: "wsp" });
+  A.tick(h.sys);
+  const g = get("pm-cliente");
+  assert.equal(h.panes[Object.keys(h.panes).find((p) => h.panes[p].terminal === g.terminal)].tab, "tbC", "in its own tab");
+  assert.equal(h.spaces.spC.tabs.tbC.name, "PM", "its tab keeps its name");
+  A.forget(h.sys, "pm-cliente");
+});
+
+test("hire set: per-hire keys on its record, --global on the config, key= unsets, the engine's own keys refused; --json", () => {
+  const h = herdrPlus();
+  A.create(h.sys, { name: "setme", dir: root });
+  const run = (...a) => spawnSync(process.execPath, [CLI, ...a], { encoding: "utf8", env: process.env });
+  const r = run("set", "setme", "idle_sleep=10", "before_sleep=python3 closeout.py check", "--json");
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(JSON.parse(r.stdout), { name: "setme", set: { idle_sleep: 10, before_sleep: "python3 closeout.py check" } });
+  assert.equal(get("setme").idle_sleep, 10);
+  assert.equal(run("set", "setme", "idle_sleep=").status, 0);
+  assert.equal("idle_sleep" in get("setme"), false);
+  assert.equal(run("set", "setme", "state=asleep").status, 1, "the engine's own");
+  const g = JSON.parse(run("set", "--global", "attend=all", 'sign={"lang":"es"}', "place_cmd=sh place.sh", "--json").stdout);
+  assert.equal(g.global, true);
+  assert.deepEqual(store.config(), { attend: "all", sign: { lang: "es" }, place_cmd: "sh place.sh" });
+  store.saveConfig({});
+  A.forget(h.sys, "setme");
 });

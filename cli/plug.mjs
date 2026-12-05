@@ -17,14 +17,18 @@ const GROUP_RE = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}$/;
 
 /** A Claude Code session becomes a hire, from outside it. With a live terminal it is awake there; without one it is
  * asleep (its next message wakes it). `plain`: resumed as itself, and messages typed in as they are. */
-export function adoptSession(sys, { name, session, dir, terminal, group, about, plain = false, flags = [], debounce }) {
+export function adoptSession(sys, { name, session, dir, terminal, group, about, plain = false, flags = [], debounce, state, space, tab }) {
   if (!R.validName(name)) throw new Oops("hire: a name is lowercase letters, digits and dashes, starting with a letter");
   if (!SESSION_RE.test(session ?? "")) throw new Oops("hire: --session takes a Claude Code session id");
   const folder = path.resolve(dir || process.cwd());
   if (!fs.existsSync(folder)) throw new Oops(`hire: no folder ${folder}`);
   if (group != null && !GROUP_RE.test(group)) throw new Oops("hire: a group is a short name (letters, digits, spaces, . _ -)");
+  if (state != null && state !== "asleep") throw new Oops("hire: --state takes only asleep (a live session is adopted with --terminal)");
+  if (state === "asleep" && terminal) throw new Oops("hire: --state asleep is for a session with no terminal; drop --terminal");
+  if (state !== "asleep" && (space || tab)) throw new Oops("hire: --space and --tab go with --state asleep (with --terminal they are read from Herdr)");
+  // asleep: its despertador already closed it; it keeps its space and tab (no card: the first wake or repair gives one)
   const look = terminal ? RD.liveState(sys, terminal, session) : { state: "gone" };
-  const place = terminal && look.state !== "gone" ? H.placeOf(sys, terminal) ?? {} : {};
+  const place = terminal && look.state !== "gone" ? H.placeOf(sys, terminal) ?? {} : { space: space ?? undefined, tab: tab ?? undefined };
   const awake = !["gone", "shell"].includes(look.state);
   const f = store.update((db) => {
     if (db.hires[name]) throw new Oops(`hire: ${name} already exists`);
@@ -70,6 +74,35 @@ export function release(sys, name) {
   });
   A.paintLive();
   return out;
+}
+
+// Keys `hire set` may not touch: what the engine itself keeps about a hire.
+const OWN = new Set(["name", "session", "state", "terminal", "space", "tab", "card", "opening", "alarms", "created", "wokeAt", "sleptAt",
+  "wakingSince", "prevState", "sleepTurn", "idleSeen", "sleepAsked", "sign", "stuck", "lastError", "why", "note", "lastNote"]);
+
+/** "3" → 3, "true" → true, '{"lang":"es"}' → object, "" → delete, anything else → the string. */
+export function parseValue(v) {
+  if (v === "") return undefined;
+  try { return JSON.parse(v); } catch { return v; }
+}
+
+/** `hire set <name> k=v…` (on the hire's record: per-hire keys like idle_sleep, before_sleep, debounce, group, plain)
+ * or `hire set --global k=v…` (config.json: place_cmd, attend, sign, debounce_s…). `k=` removes the key. */
+export function setKeys(name, pairs) {
+  const kv = pairs.map((p) => {
+    const m = String(p).match(/^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s);
+    if (!m) throw new Oops(`hire set: ${p}: write key=value`);
+    return [m[1], parseValue(m[2])];
+  });
+  if (!kv.length) throw new Oops("hire set <name>|--global key=value…");
+  const apply = (o) => { for (const [k, v] of kv) { if (v === undefined) delete o[k]; else o[k] = v; } return Object.fromEntries(kv.map(([k]) => [k, o[k] ?? null])); };
+  if (name == null) return store.withLock(() => { const c = store.config(); const out = apply(c); store.saveConfig(c); return out; });
+  for (const [k] of kv) if (OWN.has(k)) throw new Oops(`hire set: ${k} is the engine's own (use adopt, sleep, alarm or wake)`);
+  return store.update((db) => {
+    const f = db.hires[name];
+    if (!f) throw new Oops(`hire: nobody is called "${name}"`);
+    return apply(f);
+  });
 }
 
 const brief = ({ _file, text, env, ...m }) => ({ ...m, text: R.oneLine(text, 300), ...(env ? { env: Object.keys(env) } : {}) });

@@ -4,7 +4,8 @@
 //   2. Claude is resumed with NO message in its argv. The messages stay in the inbox until the woken Claude is ready
 //      (idle for hc, or for a mute terminal: its prompt on screen and its session file), and only then are typed in
 //      and marked delivered: a `--resume` that dies loses nothing.
-//   3. Where: beside its card (same tab); else in the tab its Claude left a shell in; else in the space `place_cmd`
+//   3. Where: beside its card (same tab); else in the tab its Claude left a shell in; else in its own tab if it is still
+//      there (a session adopted asleep, its card closed by the layer); else in the space `place_cmd`
 //      names (found by name, or made with that name); else its own space; else a new one. Never focused.
 import * as store from "./store.mjs";
 import * as R from "./rules.mjs";
@@ -74,6 +75,10 @@ export function wakeHire(sys, name, now = new Date()) {
       t = H.appDo(sys, "pane.split", { pane: place.pane, direction: "right", argv }).data?.terminal ?? null;
       if (t) { H.killTerminal(sys, left); tab = place.tab; space = place.space; }
     }
+  }
+  if (!t && !f.card && f.tab && H.tabName(sys, f.tab) != null) { // its tab is still there with no card (adopted asleep): in it
+    t = H.runInTab(sys, f, argv, { space: f.space, tab: f.tab });
+    if (!t) throw new Oops(`hire: couldn't wake ${name} (Herdr didn't start the terminal)`);
   }
   if (!t) { // its tab is gone: a new tab in the space it lives in
     const named = placeName(sys, f);
