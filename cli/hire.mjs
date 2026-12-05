@@ -22,6 +22,8 @@ const HELP = `hire — Claude Code agents in Herdr with a name and a memory, asl
   hire forget <name>                    remove it (its conversation stays in Claude Code)
   hire screen <name>                    its last screen before it fell asleep
   hire webhook on [--port N] [--host H] | off   let anything POST /tell/<name>
+  hire you [name]                       the name your messages carry (default: your login)
+  hire sidebar [off]                    the Hires list in Herdr's sidebar (setup adds it once)
   hire setup                            install the card into Herdr and the hire command
   hire daemon status|stop               the small process that rings alarms and puts hires to sleep
   (hire new <name> … works too)
@@ -217,6 +219,12 @@ async function main(argv) {
       await new Promise((r) => setTimeout(r, 300));
       A.ensureDaemon();
       console.log(`webhook on: POST ${webhookUrl()}/tell/<name>\n\n  curl -X POST ${webhookUrl()}/tell/<name> -H "Authorization: Bearer ${c.webhook.token}" -d "the build is green"\n\nThe token is in ${store.paths().config}.`);
+      return 0;
+    }
+    case "you": { // the name your messages carry, from the card or \`hire tell\`
+      const c = store.config();
+      if (pos[0]) { c.you = pos[0]; store.saveConfig(c); }
+      console.log(c.you || process.env.USER || "someone");
       return 0;
     }
     case "setup":

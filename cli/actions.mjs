@@ -222,7 +222,7 @@ export function tell(sys, name, text, { from, kind = "message" } = {}) {
   if (!String(text ?? "").trim()) throw new Oops("hire: nothing to say (hire tell <name> \"...\")");
   const db = store.load();
   need(db, name);
-  const sender = from || me(db)?.name || process.env.USER || "someone";
+  const sender = from || me(db)?.name || store.config().you || process.env.USER || "someone";
   store.post(name, { from: sender, kind, text });
   const r = reach(sys, name);
   ensureDaemon();
@@ -371,7 +371,10 @@ function wakeNow(sys, name) {
   }
   rename(sys, "tab", tab, name);
   store.done(letters);
-  store.update((d) => Object.assign(d.hires[name], { state: "awake", terminal: t, card: null, tab, space, wokeAt: new Date().toISOString(), why: "", lastNote: f.note || "", note: "" }));
+  // what woke it, for the sidebar's "while you were away": the first letter says who or what
+  const first = letters[0];
+  const lastWake = { at: new Date().toISOString(), kind: first?.kind ?? "hand", from: first?.from ?? null, text: first ? R.oneLine(first.text, 120) : "" };
+  store.update((d) => Object.assign(d.hires[name], { state: "awake", terminal: t, card: null, tab, space, wokeAt: lastWake.at, lastWake, why: "", lastNote: f.note || "", note: "" }));
   paintLive();
   log(`${name}: awake in ${t} (${letters.length} message(s))`);
   return t;

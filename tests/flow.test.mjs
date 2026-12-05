@@ -110,6 +110,7 @@ test("an alarm rings: a sleeping hire wakes with it", () => {
   assert.equal(c.state, "awake");
   assert.equal(c.alarms.length, 0);
   assert.match(h.terminals[c.terminal].argv.at(-1), /^⏰ alarm: nothing yet/);
+  assert.equal(c.lastWake.kind, "alarm", "the sidebar can say its alarm woke it");
   A.forget(h.sys, "clock");
 });
 
