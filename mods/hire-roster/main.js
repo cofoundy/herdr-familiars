@@ -1,5 +1,6 @@
 // The sidebar's Hires list (herdr-hires): one card per hire, with its face, what it is doing or when it wakes next.
 // A click shows its tab. The data comes from `hire roster --json`; the live status (working, needs you) from Herdr.
+// Hires with a group (`hire adopt --group`) fold under one row with their count; with no groups the list is as before.
 import { View, div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme, exec, appHome, agents, focused, run, readTextFile, watchFolder } from "herdr";
@@ -20,6 +21,7 @@ export default class HireRoster extends View {
   init(_p, cx) {
     this.hires = null;
     this.error = null;
+    this.open = new Set(); // groups unfolded by a click
     cx.spawn(async (cx) => {
       try { this.cli = JSON.parse((await readTextFile(`${appHome()}/data/hires/cli.json`)) ?? "null"); } catch { this.cli = null; }
       await this.read(cx);
@@ -87,9 +89,29 @@ export default class HireRoster extends View {
             .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(t.dim).child(third))));
     };
 
+    const groupRow = (g, vs) => {
+      const open = this.open.has(g);
+      const busy = vs.filter((v) => v.st.tone === "working").length, needs = vs.filter((v) => v.st.tone === "blocked").length;
+      const bits = [String(vs.length), busy ? `${busy} working` : "", needs ? `${needs} need you` : ""].filter(Boolean).join(" · ");
+      return h_flex().id(`hire-group-${g}`).mx(8).my(3).h(30).flex_none().px(10).gap(8).items_center()
+        .rounded(8).border(1).border_color(t.border).cursor_pointer().hover((s) => s.bg(t.hover))
+        .on_click((_e, cx) => { if (open) this.open.delete(g); else this.open.add(g); cx.notify(); })
+        .child(div().flex_none().text_size(11).text_color(t.dim).child(open ? "▾" : "▸"))
+        .child(div().flex_1().min_w(0).truncate().text_size(12.5).font_semibold().text_color(t.foreground).child(g))
+        .child(div().flex_none().text_size(11.5).text_color(needs ? t.blocked : t.dim).child(bits));
+    };
+
     const root = v_flex().id("hire-roster").size_full().overflow_y_scrollbar().pb(6).child(header);
     if (this.error && !this.hires) return root.child(div().px(16).text_size(12).text_color(t.dim).child(this.error));
     if (this.hires && !list.length) return root.child(div().px(16).text_size(12).text_color(t.dim).child("No hires yet. hire new <name> --about \"…\""));
-    return root.children(views.map(card));
+    const groups = new Map();
+    for (const v of views) if (v.h.group) (groups.get(v.h.group) ?? groups.set(v.h.group, []).get(v.h.group)).push(v);
+    if (!groups.size) return root.children(views.map(card));
+    const rows = views.filter((v) => !v.h.group).map(card);
+    for (const [g, vs] of groups) {
+      rows.push(groupRow(g, vs));
+      if (this.open.has(g)) rows.push(...vs.map(card));
+    }
+    return root.children(rows);
   }
 }

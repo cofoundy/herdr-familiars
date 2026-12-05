@@ -30,3 +30,26 @@ hire forget scout                                 # the conversation stays in Cl
 - A new folder shows Claude Code's "trust this folder?" question on the hire's first start: answer it in its tab.
 - Messages from another hire arrive signed with its name, so hires can hand work to each other:
   inside a hire, `hire tell <other> "…"` is all it takes.
+
+## For a tool on top (a layer that runs its own Claude sessions)
+
+```bash
+hire adopt client-acme --session <id> --dir ~/work/acme --group clients --plain -- --model sonnet   # from outside the session
+hire tell client-acme --json --id <your-id> --from wsp --env K=V --urgent --hold-if-focused 120 "…"  # → {"id","queued"}
+hire untell client-acme <id>                  # take back one not delivered yet
+hire ls --json                                # the contract: state, session, terminal, space, tab, alarms, group, messages (delivered: {terminal, seq} or null)…
+hire release client-acme --json               # let go without touching its terminal; prints its queue, terminal and card (exit 3 while it wakes or falls asleep)
+```
+
+- `--plain`: resumed as itself (no identity prompt, no `HIRE_NAME`, no `--allowed-tools`), and messages typed in as they are.
+- `--json` tells are saved under the lock and delivered by the daemon; a repeated `--id` adds nothing. `--env` is set
+  only on the wake that message causes; `--hold-if-focused S`: with its tab on screen, a notification first and the
+  message S seconds later.
+- A wake opens `claude --resume` with no message in its argv; the messages go in once that Claude is ready, so a
+  `--resume` that dies loses nothing. If a terminal already runs the session, the message goes there, never a second one.
+
+Config (`~/.local/state/herdr-hires/config.json`), one key per line:
+- `place_cmd`: a command run with the hire's name; its output is the name of the space it wakes in (found, or made).
+- `sign`: the tab's sign while asleep, `{"lang": "en"|"es", "template": "💤 {name}{wakes}", "wakes": " · wakes {when}"}` ({tab} = the tab's own name).
+- `debounce_s`: seconds a sleeping hire waits after the first message so a burst is one wake (per hire: `debounce`, `adopt --debounce`); 0 = at once.
+- `alarm_note`: the line, with `{list}`, that tells a hire woken by an alarm which alarms are still set (a plain hire gets it only with this key).

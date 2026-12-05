@@ -8,6 +8,7 @@ description: Use when you are a hire (HIRE_NAME is set, or your system prompt sa
 ```bash
 hire sleep --why "<what you wait for>" --note "<where you left off, what to do first when you wake>"
 hire sleep --why "deploy finishes" --until +30m      # also wake at a time: +30m, +2h, +1d, 09:30, ISO
+hire sleep --now --note "<what is left undone>"     # the person asked you to sleep now: at the first idle, no second look
 hire alarm "$HIRE_NAME" --at 17:00 "Send the daily summary"   # an alarm without sleeping now
 ```
 

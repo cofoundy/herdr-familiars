@@ -55,13 +55,18 @@ test("sleep waits for the turn to end, leaves a card and kills the terminal; a n
 
   const r = A.tell(h.sys, "scout", "LGTM with one nit", { from: "ana" });
   assert.equal(r.did, "woke");
-  const awake = get("scout");
-  assert.equal(awake.state, "awake");
+  const waking = get("scout");
+  assert.equal(waking.state, "waking", "awake once its Claude is ready, not before");
   assert.equal(h.panes[asleep.card.pane], undefined, "the card went away");
-  assert.equal(h.panes[Object.keys(h.panes).find((p) => h.panes[p].terminal === awake.terminal)].tab, asleep.card.tab, "same tab");
-  const argv = h.terminals[awake.terminal].argv;
+  assert.equal(h.panes[Object.keys(h.panes).find((p) => h.panes[p].terminal === waking.terminal)].tab, asleep.card.tab, "same tab");
+  const argv = h.terminals[waking.terminal].argv;
   assert.ok(argv.includes("--resume") && argv.includes(f.session));
-  assert.equal(argv.at(-1), "📨 ana: LGTM with one nit You went to sleep because: the review. You left off at: fix the test first.");
+  assert.ok(!argv.some((a) => a.startsWith("📨")), "no message in the argv: it is typed in when Claude is ready");
+  assert.equal(store.waiting("scout").length, 1);
+  idle(h, waking.terminal);
+  A.tick(h.sys);
+  assert.equal(get("scout").state, "awake");
+  assert.deepEqual(h.sent.at(-1), [waking.terminal, "📨 ana: LGTM with one nit You went to sleep because: the review. You left off at: fix the test first."]);
   assert.equal(store.waiting("scout").length, 0);
   A.forget(h.sys, "scout");
 });
@@ -107,9 +112,12 @@ test("an alarm rings: a sleeping hire wakes with it", () => {
   assert.equal(get("clock").state, "asleep", "not yet");
   A.tick(h.sys, new Date(Date.now() + 61e3));
   const c = get("clock");
-  assert.equal(c.state, "awake");
+  assert.equal(c.state, "waking");
   assert.equal(c.alarms.length, 0);
-  assert.match(h.terminals[c.terminal].argv.at(-1), /^⏰ alarm: nothing yet/);
+  idle(h, c.terminal);
+  A.tick(h.sys, new Date(Date.now() + 62e3));
+  assert.equal(get("clock").state, "awake");
+  assert.match(h.sent.at(-1)[1], /^⏰ alarm: nothing yet/);
   A.forget(h.sys, "clock");
 });
 
@@ -123,7 +131,7 @@ test("its tab was closed while asleep: it wakes in a new tab of its space", () =
   delete h.panes[get("lost").card.pane]; // the person closed the tab
   A.wake(h.sys, "lost");
   const l = get("lost");
-  assert.equal(l.state, "awake");
+  assert.equal(l.state, "waking");
   assert.equal(l.space, f.space);
   assert.notEqual(l.tab, f.tab);
   A.forget(h.sys, "lost");
