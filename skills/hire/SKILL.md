@@ -30,6 +30,10 @@ hire forget scout                                 # the conversation stays in Cl
 - A new folder shows Claude Code's "trust this folder?" question on the hire's first start: answer it in its tab.
 - Messages from another hire arrive signed with its name, so hires can hand work to each other:
   inside a hire, `hire tell <other> "…"` is all it takes.
+- `hire daemon on` runs the daemon as a user service (launchd, systemd --user, Task Scheduler) so alarms ring after a
+  restart without opening Claude Code; `hire daemon off` removes it; `hire daemon status [--json]` shows it and its heartbeat.
+- The daemon puts a hire that woke in a stray space back in its own and closes leftover cards; `hire repair --cards`
+  also reopens lost cards by hand. Config `"repair": false` (in `config.json` of the store) turns that off.
 
 ## Sleeping on its own, and what a layer above can add
 
